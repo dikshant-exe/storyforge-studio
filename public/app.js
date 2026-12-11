@@ -1,0 +1,416 @@
+'use strict';
+/* StoryForge UI app — vanilla JS, no deps. Talks to local server API. */
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+const state = {
+  view: 'library',
+  currentProject: null,
+  ideas: [],
+  selectedIdea: null,
+  jobs: new Map(), // jobId → interval
+  showArchived: false
+};
+
+// ---------- helpers ----------
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || res.statusText);
+  return j;
+}
+
+function toast(msg, isError = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show' + (isError ? ' error' : '');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { t.className = ''; }, 4000);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function showView(v) {
+  state.view = v;
+  $$('.view').forEach(el => el.classList.remove('active'));
+  $(`#view-${v}`).classList.add('active');
+  $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+}
+
+function fmtDate(iso) { return iso ? new Date(iso).toLocaleString() : '—'; }
+
+// ---------- health ----------
+async function checkHealth() {
+  try {
+    const h = await api('/api/health');
+    const dot = $('#health-dot');
+    dot.className = h.ffmpeg?.ok ? 'ok' : 'bad';
+    dot.title = h.ffmpeg?.ok ? `ffmpeg OK: ${h.ffmpeg.version}` : 'ffmpeg missing — check tools/';
+    return h;
+  } catch (e) {
+    $('#health-dot').className = 'bad';
+    return null;
+  }
+}
+
+// ---------- library ----------
+async function loadProjects() {
+  const lib = await api('/api/projects');
+  const grid = $('#project-grid');
+  grid.innerHTML = '';
+  const list = state.showArchived ? [...lib.projects, ...lib.archived] : lib.projects;
+  if (!list.length) {
+    grid.innerHTML = '<div class="card muted">No projects yet. Hit <b>New Video</b> to start your first short.</div>';
+    return;
+  }
+  for (const p of list) {
+    const el = document.createElement('div');
+    el.className = 'proj-card';
+    const latest = p.renders?.[p.renders.length - 1];
+    el.innerHTML = `
+      ${latest ? `<img class="thumb" src="/media/${encodeURIComponent(latest.thumbnail.split(/[\\/]output[\\/]/)[1] || '')}" onerror="this.style.display='none'">` : ''}
+      <h4>${esc(p.name)}</h4>
+      <div class="meta">
+        <span>${esc(p.topic || 'no topic')}</span>
+        <span>${fmtDate(p.updatedAt)}</span>
+        ${p.renders?.length ? `<span>${p.renders.length} render(s)</span>` : ''}
+      </div>
+      <span class="stage-pill">${p.stage}${p.archivedAt ? ' · archived' : ''}</span>`;
+    el.onclick = () => openProject(p.id);
+    grid.appendChild(el);
+  }
+}
+
+// ---------- new video / ideas ----------
+async function generateIdeas() {
+  const topic = $('#topic-input').value.trim();
+  const btn = $('#btn-generate-ideas');
+  btn.disabled = true; btn.textContent = 'Generating…';
+  try {
+    const r = await api('/api/ideas', { method: 'POST', body: { topic, count: 3 } });
+    state.ideas = r.ideas;
+    renderIdeas(r.ideas);
+  } catch (e) { toast(e.message, true); }
+  btn.disabled = false; btn.textContent = 'Generate ideas';
+}
+
+function renderIdeas(ideas) {
+  const box = $('#idea-results');
+  box.innerHTML = '';
+  ideas.forEach((idea, i) => {
+    const el = document.createElement('div');
+    el.className = 'idea-card';
+    const s = idea.scores;
+    el.innerHTML = `
+      <h4>${esc(idea.title)}</h4>
+      <p class="muted">${esc(idea.premise)}</p>
+      <div class="scores">
+        ${Object.entries(s).map(([k, v]) => `<span class="score">${k.replace(/_/g, ' ')}: <b>${v}/5</b></span>`).join('')}
+      </div>
+      <p class="muted" style="font-size:11px">${esc(idea.scoring_note)}</p>
+      <button class="primary" data-i="${i}">Use this idea →</button>`;
+    el.querySelector('button').onclick = () => chooseIdea(i);
+    box.appendChild(el);
+  });
+}
+
+async function chooseIdea(i) {
+  const idea = state.ideas[i];
+  const topic = $('#topic-input').value.trim() || 'surprise me';
+  try {
+    const proj = await api('/api/projects', { method: 'POST', body: { name: idea.title.slice(0, 50), topic } });
+    toast(`Project created: ${proj.name}`);
+    openProject(proj.id);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------- project detail ----------
+async function openProject(id) {
+  const p = await api(`/api/projects/${id}`);
+  state.currentProject = p;
+  $('#proj-title').textContent = p.name;
+  showView('project');
+  setStage('idea');
+  renderProjectStages(p);
+  // if there's an active job for this project, resume polling
+}
+
+function setStage(stage) {
+  $$('.stage-btn').forEach(b => b.classList.toggle('active', b.dataset.stage === stage));
+  $$('.pstage').forEach(el => el.classList.remove('active'));
+  $(`#pstage-${stage}`).classList.add('active');
+}
+
+function renderProjectStages(p) {
+  // IDEA
+  const ideaBox = $('#p-idea');
+  if (p.idea) {
+    ideaBox.innerHTML = `
+      <div class="idea-card selected">
+        <h4>${esc(p.idea.title)}</h4>
+        <p class="muted">${esc(p.idea.premise)}</p>
+        <p class="muted">Arc: ${esc(p.idea.arc)} · Tone: ${esc(p.idea.tone)} · World: ${esc(p.idea.world)}</p>
+      </div>
+      <button id="btn-regen-ideas" class="ghost">↻ Regenerate ideas</button>`;
+    $('#btn-regen-ideas').onclick = async () => {
+      const r = await api(`/api/projects/${p.id}/ideas`, { method: 'POST' });
+      const updated = r.ideas[0];
+      await api(`/api/projects/${p.id}`, { method: 'PATCH', body: { idea: updated, ideas: r.ideas } });
+      openProject(p.id);
+      toast('New idea chosen — regenerate again for more');
+    };
+  } else {
+    ideaBox.innerHTML = '<p class="muted">No idea yet — render will generate one automatically, or use the Idea Lab.</p>';
+  }
+
+  // RESEARCH
+  const resBox = $('#p-research');
+  if (p.research) renderResearch(p.research, resBox);
+  else resBox.innerHTML = '<p class="muted">No research yet.</p>';
+
+  // SCRIPT
+  const scriptBox = $('#p-script');
+  if (p.script) renderScript(p.script, scriptBox);
+  else scriptBox.innerHTML = '<p class="muted">No script yet — run a render to generate, or it appears after stage 1 of rendering.</p>';
+
+  // REVIEW
+  const reviewBox = $('#p-review');
+  const latest = p.renders?.[p.renders?.length - 1];
+  if (latest) renderReview(latest, p, reviewBox);
+  else reviewBox.innerHTML = '<p class="muted">No render yet. Go to Render stage.</p>';
+}
+
+function renderResearch(r, box) {
+  box.innerHTML = `
+    <p class="muted">Checked: ${fmtDate(r.checkedAt)} — ${r.results.length} source(s) responded.</p>
+    ${r.results.map(s => `
+      <div class="source-item ${s.type === 'reference' ? 'fact' : s.type === 'discussion' ? 'uncertain' : 'fiction'}">
+        <div class="src-label">${esc(s.type)} · ${esc(s.source)}</div>
+        <a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">${esc(s.sourceUrl)}</a>
+        <p>${esc(s.extract || '')}</p>
+        <p class="muted" style="font-size:11px">Retrieved: ${fmtDate(s.retrievedAt)} · License: ${esc(s.license)}</p>
+      </div>`).join('')}
+    <p class="muted" style="margin-top:10px">${esc(r.disclaimer)}</p>`;
+}
+
+function renderScript(script, box) {
+  const chars = script.characters;
+  box.innerHTML = `
+    <div class="kit-section">
+      <h4>Cast</h4>
+      ${[chars.hero, chars.friend].map(c => `
+        <div class="source-item">
+          <b>${esc(c.name)}</b> (${esc(c.role)}) — ${esc(c.personality)}
+          <span class="muted"> · voice: ${esc(c.voice)}</span>
+          <div class="palette">
+            <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${c.skin};margin:4px 2px" title="skin"></span>
+            <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${c.shirt};margin:4px 2px" title="shirt"></span>
+            <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${c.pants};margin:4px 2px" title="pants"></span>
+            <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${c.hair};margin:4px 2px" title="hair"></span>
+          </div>
+        </div>`).join('')}
+    </div>
+    <div class="kit-section">
+      <h4>Scenes (${script.scenes.length}) · total ${script.duration}s</h4>
+      ${script.scenes.map(sc => `
+        <div class="scene-block">
+          <div class="sc-head"><span>Scene ${sc.index + 1} · ${esc(sc.beat.replace(/-/g, ' '))}</span><span>${sc.duration.toFixed(1)}s · cam: ${esc(sc.camera)}</span></div>
+          <p class="muted">${esc(sc.action)}</p>
+          ${(sc.lines || []).map(l => `<div class="dialogue-line"><span class="who">${esc(l.who)}:</span>${esc(l.text)}</div>`).join('')}
+        </div>`).join('')}
+    </div>`;
+}
+
+function renderReview(latest, p, box) {
+  const relVideo = latest.video.split(/[\\/]output[\\/]/)[1];
+  const relThumb = latest.thumbnail.split(/[\\/]output[\\/]/)[1];
+  const kit = p.kit;
+  box.innerHTML = `
+    <div style="display:flex;gap:20px;flex-wrap:wrap">
+      <div>
+        <video class="preview-video" controls src="/media/${encodeURIComponent(relVideo)}"></video>
+        <img src="/media/${encodeURIComponent(relThumb)}" style="width:160px;border-radius:8px;display:block" alt="thumbnail">
+        <p class="muted" style="margin-top:8px">${latest.durationSec?.toFixed?.(1)}s · rendered ${fmtDate(latest.at)}</p>
+        <a class="muted" href="/media/${encodeURIComponent(relVideo)}" download>⬇ Download MP4</a>
+      </div>
+      <div style="flex:1;min-width:280px">
+        ${kit ? renderKit(kit) : '<p class="muted">Marketing kit appears after render (see manifest).</p>'}
+        <div class="kit-section">
+          <h4>Next step — YouTube (optional)</h4>
+          <p class="muted">Official YouTube API upload. Default privacy: <b>private</b>. Requires your Google Cloud OAuth client — see Settings → YouTube. StoryForge will never silently publish.</p>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderKit(kit) {
+  return `
+    <div class="kit-section"><h4>Titles (options to test)</h4>
+      ${kit.titles.map(t => `<div class="kit-item"><code>${esc(t)}</code><button data-copy="${esc(t)}">copy</button></div>`).join('')}
+    </div>
+    <div class="kit-section"><h4>Description</h4>
+      <div class="kit-item"><code style="white-space:pre-wrap">${esc(kit.description)}</code><button data-copy="${esc(kit.description)}">copy</button></div>
+    </div>
+    <div class="kit-section"><h4>Hashtags</h4>
+      <div class="kit-item"><code>${esc(kit.hashtags.join(' '))}</code><button data-copy="${esc(kit.hashtags.join(' '))}">copy</button></div>
+    </div>
+    <div class="kit-section"><h4>Thumbnail concepts</h4>
+      ${kit.thumbnailConcepts.map(t => `<p class="muted">• ${esc(t)}</p>`).join('')}
+    </div>
+    <p class="muted">${esc(kit.honesty.note)}</p>`;
+}
+
+// ---------- render flow ----------
+async function startRender() {
+  const p = state.currentProject;
+  if (!p) return;
+  const quality = $('#quality-select').value;
+  const duration = parseInt($('#duration-input').value, 10) || 30;
+  try {
+    const r = await api(`/api/projects/${p.id}/render`, { method: 'POST', body: { quality, duration } });
+    pollJob(r.jobId);
+    $('#render-progress').classList.remove('hidden');
+    toast('Render started — you can keep browsing');
+  } catch (e) { toast(e.message, true); }
+}
+
+function pollJob(jobId) {
+  if (state.jobs.has(jobId)) return;
+  const iv = setInterval(async () => {
+    try {
+      const j = await api(`/api/jobs/${jobId}`);
+      if (j.status === 'running') {
+        const bar = $('#render-bar');
+        const lbl = $('#render-stage-label');
+        if (bar) bar.style.width = Math.round(j.progress * 100) + '%';
+        if (lbl) lbl.textContent = `${j.stage} — ${Math.round(j.progress * 100)}%`;
+      } else {
+        clearInterval(iv);
+        state.jobs.delete(jobId);
+        if (j.status === 'done') {
+          toast('Render complete! 🎉');
+          openProject(j.projectId || state.currentProject.id);
+          setStage('review');
+        } else {
+          toast('Render failed: ' + j.error, true);
+        }
+      }
+    } catch (e) { /* keep polling */ }
+  }, 1000);
+  state.jobs.set(jobId, iv);
+}
+
+// ---------- plugins ----------
+async function loadPlugins() {
+  const r = await api('/api/plugins');
+  const cats = $('#plugin-categories');
+  cats.innerHTML = '';
+  const catNames = {
+    research: '1 · Research, search & trends', strategy: '2 · Ideas, strategy & marketing',
+    llm: '3 · LLM / scriptwriting', board: '4 · Storyboarding & references',
+    asset: '5 · 3D asset creation', render: '6 · Animation, camera & rendering',
+    tts: '7 · Voice, music & SFX', edit: '8 · Editing, captions & export',
+    publish: '9 · Publishing & analytics', dev: '10 · Developer productivity'
+  };
+  for (const [cat, list] of Object.entries(r.providers)) {
+    const s = r.summary[cat];
+    const el = document.createElement('div');
+    el.className = 'plugin-cat';
+    el.innerHTML = `
+      <h3>${esc(catNames[cat] || cat)}
+        <span class="muted" style="font-size:12px;font-weight:400">
+          ${s.working} working · ${s.detected} detected · ${s.configOnly} config-only · ${s.research} research
+        </span>
+      </h3>
+      ${list.map(p => `
+        <div class="plugin-row">
+          <span class="status-pill st-${p.status === 'config-only' ? 'config' : p.status}">${esc(p.status)}</span>
+          <div class="plugin-main">
+            <div class="p-name">${esc(p.name)}</div>
+            <div class="p-meta">
+              ${p.cost ? `cost: ${esc(p.cost)} · ` : ''}${p.credentials ? `credentials: ${esc(p.credentials)} · ` : ''}local: ${p.local ? 'yes' : 'network'}
+            </div>
+            <div class="p-verify">${esc(p.verification)}</div>
+            <div class="p-meta"><a href="${esc(p.source)}" target="_blank" rel="noopener" style="color:var(--info)">${esc(p.source)}</a> · license: ${esc(p.license)}</div>
+          </div>
+        </div>`).join('')}`;
+    cats.appendChild(el);
+  }
+}
+
+// ---------- logs ----------
+async function loadLogs() {
+  const r = await api('/api/logs');
+  const box = $('#log-list');
+  box.innerHTML = r.lines.map(l =>
+    `<div class="log-line ${l.level}"><span class="lv">[${l.t.slice(11, 19)}] [${l.level}] [${l.tag}]</span> <span class="msg">${esc(l.msg)}</span></div>`
+  ).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+// ---------- settings ----------
+function renderSettings(h) {
+  $('#privacy-view').innerHTML = `
+    <div class="source-item fact"><div class="src-label">stays local</div>
+      <p>Project data, scripts, frames, renders, thumbnails, logs, FFmpeg, all under <code>F:\project 3</code>. Voice synthesis (SAPI), music/SFX synthesis, 3D rasterization: your CPU, offline.</p></div>
+    <div class="source-item uncertain"><div class="src-label">leaves machine only if you use it</div>
+      <p>Research fetches (Wikipedia/DDG/HN/Reddit) when you click "Research". Optional LLM providers (if you configure keys). YouTube upload (only after your OAuth setup + explicit confirm).</p></div>
+    <div class="source-item fiction"><div class="src-label">never</div>
+      <p>Telemetry/stats. There is none. No account. No cloud storage.</p></div>`;
+}
+
+// ---------- wire up ----------
+function init() {
+  $$('#nav button').forEach(b => b.onclick = () => {
+    const v = b.dataset.view;
+    if (v === 'library') loadProjects();
+    if (v === 'plugins') loadPlugins();
+    if (v === 'logs') loadLogs();
+    showView(v);
+  });
+  $('#btn-new-from-lib').onclick = () => showView('new');
+  $('#btn-generate-ideas').onclick = generateIdeas;
+  $('#btn-surprise').onclick = () => { $('#topic-input').value = ''; generateIdeas(); };
+  $('#topic-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') generateIdeas(); });
+  $('#btn-back').onclick = () => { showView('library'); loadProjects(); };
+  $('#btn-toggle-archived').onclick = () => {
+    state.showArchived = !state.showArchived;
+    $('#btn-toggle-archived').textContent = state.showArchived ? 'Hide archived' : 'Show archived';
+    loadProjects();
+  };
+  $('#btn-render').onclick = startRender;
+  $('#btn-run-research').onclick = async () => {
+    const p = state.currentProject;
+    if (!p) return;
+    $('#p-research').innerHTML = '<p class="muted">Researching…</p>';
+    try {
+      const r = await api(`/api/projects/${p.id}/research`, { method: 'POST' });
+      renderResearch(r, $('#p-research'));
+    } catch (e) { toast(e.message, true); }
+  };
+  $$('.stage-btn').forEach(b => b.onclick = () => setStage(b.dataset.stage));
+  $('#btn-plugin-health').onclick = async () => {
+    const r = await api('/api/plugins/health');
+    toast(r.map(x => `${x.id}: ${x.ok ? 'OK' : 'MISSING'}`).join(' · '));
+  };
+
+  // copy buttons (event delegation)
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-copy]');
+    if (!btn) return;
+    navigator.clipboard.writeText(btn.dataset.copy).then(() => toast('Copied'));
+  });
+
+  checkHealth().then(renderSettings);
+  loadProjects();
+  setInterval(() => { if (state.view === 'logs') loadLogs(); }, 4000);
+}
+
+document.addEventListener('DOMContentLoaded', init);

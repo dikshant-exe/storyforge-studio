@@ -1,0 +1,17 @@
+{
+  "name": "storyforge",
+  "version": "0.1.0",
+  "description": "StoryForge — local-first creator studio that turns a topic into original Roblox-style vertical story shorts, rendered, voiced, captioned, and packaged for YouTube.",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "render": "node cli.js render",
+    "health": "node cli.js health",
+    "doctor": "node cli.js doctor"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

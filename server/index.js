@@ -1,0 +1,212 @@
+'use strict';
+/**
+ * StoryForge — HTTP server: serves UI + REST API. Zero dependencies.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+const { ROOT, DATA_DIR, OUTPUT_DIR, VERSION, VIDEO } = require('./lib/constants');
+const log = require('./lib/logger');
+const library = require('./lib/library');
+const pipeline = require('./lib/pipeline');
+const story = require('./lib/story');
+const research = require('./lib/research');
+const tts = require('./lib/tts_sapi');
+const ffmpegPipe = require('./lib/ffmpeg_pipe');
+const pluginRegistry = require('./plugins/registry');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+  '.png': 'image/png', '.mp4': 'video/mp4', '.srt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
+};
+
+const PORT = process.env.PORT || 4317;
+
+function json(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let data = '';
+    req.on('data', (c) => { data += c; if (data.length > 5e6) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
+  });
+}
+
+function serveFile(res, filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  const mime = MIME[ext] || 'application/octet-stream';
+  const stat = fs.statSync(filePath);
+  res.writeHead(200, { 'Content-Type': mime, 'Content-Length': stat.size, 'Cache-Control': 'no-cache' });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, `http://${req.headers.host}`);
+  const p = u.pathname;
+  try {
+    // ---------- static UI ----------
+    if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
+      return serveFile(res, path.join(ROOT, 'public', 'index.html'));
+    }
+    if (req.method === 'GET' && p.startsWith('/public/')) {
+      const rel = p.slice('/public/'.length).replace(/\.\./g, '');
+      const fp = path.join(ROOT, 'public', rel);
+      if (fs.existsSync(fp) && fs.statSync(fp).isFile()) return serveFile(res, fp);
+      return json(res, 404, { error: 'not found' });
+    }
+    if (req.method === 'GET' && (p === '/favicon.ico' || p === '/favicon.svg')) {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      return res.end(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="3" y="3" width="12" height="12" rx="2" fill="#ff5470"/><rect x="17" y="3" width="12" height="12" rx="2" fill="#ffd166"/><rect x="3" y="17" width="12" height="12" rx="2" fill="#06d6a0"/><rect x="17" y="17" width="12" height="12" rx="2" fill="#118ab2"/></svg>`);
+    }
+
+    // ---------- health ----------
+    if (p === '/api/health' && req.method === 'GET') {
+      const ffmpeg = await ffmpegPipe.healthCheck();
+      const voices = await tts.listVoices();
+      return json(res, 200, {
+        ok: true, app: 'StoryForge', version: VERSION,
+        ffmpeg, voices,
+        video: VIDEO,
+        diskPolicy: 'All storage under F:\\project 3 (source, renders, cache, tools).'
+      });
+    }
+
+    // ---------- logs ----------
+    if (p === '/api/logs' && req.method === 'GET') {
+      return json(res, 200, { lines: log.tail(300) });
+    }
+
+    // ---------- projects ----------
+    if (p === '/api/projects' && req.method === 'GET') {
+      return json(res, 200, library.listProjects());
+    }
+    if (p === '/api/projects' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b.topic && !b.name) return json(res, 400, { error: 'topic or name required' });
+      const proj = library.createProject(b.name || (b.topic || 'Short').slice(0, 40), b.topic || '');
+      return json(res, 201, proj);
+    }
+    const projMatch = p.match(/^\/api\/projects\/([\w-]+)(\/[\w-]+)?$/);
+    if (projMatch) {
+      const pid = projMatch[1];
+      const action = projMatch[2] ? projMatch[2].slice(1) : null;
+      const proj = library.getProject(pid);
+      if (!proj) return json(res, 404, { error: 'project not found' });
+
+      if (!action && req.method === 'GET') return json(res, 200, proj);
+      if (!action && req.method === 'DELETE') { library.archiveProject(pid); return json(res, 200, { archived: true, id: pid }); }
+      if (!action && req.method === 'PATCH') {
+        const b = await readBody(req);
+        const updated = library.updateProject(pid, b);
+        return json(res, 200, updated);
+      }
+      if (action === 'restore' && req.method === 'POST') {
+        library.restoreProject(pid);
+        return json(res, 200, { restored: true, id: pid });
+      }
+      if (action === 'duplicate') {
+        const copy = library.createProject(proj.name + ' (copy)', proj.topic);
+        const dup = library.updateProject(copy.id, { idea: proj.idea, script: proj.script, kit: proj.kit, research: proj.research, stage: proj.stage });
+        return json(res, 201, dup);
+      }
+      // pipeline runs
+      if (action === 'render' && req.method === 'POST') {
+        const b = await readBody(req);
+        const jobId = pipeline.runFullPipeline(proj, { quality: b.quality || 'standard', duration: b.duration });
+        return json(res, 202, { jobId });
+      }
+      if (action === 'scene-render' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (b.sceneIndex === undefined) return json(res, 400, { error: 'sceneIndex required' });
+        const jobId = pipeline.rerenderScene(proj, b.sceneIndex, { quality: b.quality || 'standard' });
+        return json(res, 202, { jobId });
+      }
+      // idea regeneration
+      if (action === 'ideas' && req.method === 'POST') {
+        const ideas = story.generateIdeas(proj.topic, 5);
+        return json(res, 200, { ideas });
+      }
+      // research
+      if (action === 'research' && req.method === 'POST') {
+        const r = await research.researchTopic(proj.topic || 'blocky animation stories');
+        library.updateProject(pid, { research: r });
+        return json(res, 200, r);
+      }
+    }
+
+    // ---------- jobs ----------
+    const jobMatch = p.match(/^\/api\/jobs\/([\w-]+)$/);
+    if (jobMatch && req.method === 'GET') {
+      const job = pipeline.getJob(jobMatch[1]);
+      if (!job) return json(res, 404, { error: 'job not found' });
+      return json(res, 200, job);
+    }
+
+    // ---------- ideas (standalone) ----------
+    if (p === '/api/ideas' && req.method === 'POST') {
+      const b = await readBody(req);
+      const ideas = story.generateIdeas(b.topic || '', b.count || 3);
+      return json(res, 200, { ideas });
+    }
+
+    // ---------- research (standalone) ----------
+    if (p === '/api/research' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b.topic) return json(res, 400, { error: 'topic required' });
+      const r = await research.researchTopic(b.topic);
+      return json(res, 200, r);
+    }
+
+    // ---------- voices ----------
+    if (p === '/api/voices' && req.method === 'GET') {
+      const voices = await tts.listVoices();
+      return json(res, 200, { voices });
+    }
+
+    // ---------- plugins ----------
+    if (p === '/api/plugins' && req.method === 'GET') {
+      return json(res, 200, pluginRegistry.listAll());
+    }
+    if (p === '/api/plugins/health' && req.method === 'GET') {
+      const results = await pluginRegistry.runHealthChecks();
+      return json(res, 200, results);
+    }
+
+    // ---------- media files ----------
+    if (req.method === 'GET' && (p.startsWith('/media/'))) {
+      // serve output/* and .tmp/* previews safely
+      const rel = decodeURIComponent(p.slice('/media/'.length));
+      const base = rel.startsWith('tmp/') ? path.join(ROOT, '.tmp') : OUTPUT_DIR;
+      const fp = path.join(base, rel.replace(/^tmp\//, '').replace(/\.\./g, ''));
+      if (fs.existsSync(fp) && fs.statSync(fp).isFile()) return serveFile(res, fp);
+      return json(res, 404, { error: 'media not found' });
+    }
+
+    // ---------- preview single frame ----------
+    if (req.method === 'GET' && p.startsWith('/api/preview/')) {
+      const rel = decodeURIComponent(p.slice('/api/preview/'.length));
+      const fp = path.join(ROOT, '.tmp', rel.replace(/\.\./g, ''));
+      if (fs.existsSync(fp) && fs.statSync(fp).isFile()) return serveFile(res, fp);
+      return json(res, 404, { error: 'preview not found' });
+    }
+
+    return json(res, 404, { error: 'not found', path: p });
+  } catch (e) {
+    log.error('server', `${req.method} ${p} → ${e.message}`);
+    return json(res, 500, { error: e.message });
+  }
+});
+
+server.listen(PORT, () => {
+  log.success('server', `StoryForge v${VERSION} listening on http://localhost:${PORT}`);
+  log.info('server', `Root: ${ROOT} — all storage on F: drive.`);
+});
+
+process.on('SIGINT', () => { log.info('server', 'shutting down'); process.exit(0); });

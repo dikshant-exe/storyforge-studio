@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StoryForge — Roblox-Style Shorts Studio</title>
+<link rel="stylesheet" href="/public/style.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<header id="topbar">
+  <div class="logo">
+    <svg width="28" height="28" viewBox="0 0 32 32"><rect x="3" y="3" width="12" height="12" rx="2" fill="#ff5470"/><rect x="17" y="3" width="12" height="12" rx="2" fill="#ffd166"/><rect x="3" y="17" width="12" height="12" rx="2" fill="#06d6a0"/><rect x="17" y="17" width="12" height="12" rx="2" fill="#118ab2"/></svg>
+    <div>
+      <h1>StoryForge</h1>
+      <span class="sub">blocky story shorts studio</span>
+    </div>
+  </div>
+  <nav id="nav">
+    <button data-view="library" class="active">Projects</button>
+    <button data-view="new">New Video</button>
+    <button data-view="plugins">Integrations</button>
+    <button data-view="logs">Logs</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+  <div id="health-dot" title="checking…"></div>
+</header>
+
+<main id="main">
+
+  <!-- ============ LIBRARY ============ -->
+  <section id="view-library" class="view active">
+    <div class="view-head">
+      <h2>Project Library</h2>
+      <div class="head-actions">
+        <button id="btn-new-from-lib" class="primary">+ New Video</button>
+      </div>
+    </div>
+    <div id="archived-toggle-row"><button id="btn-toggle-archived" class="ghost">Show archived</button></div>
+    <div id="project-grid" class="grid"></div>
+  </section>
+
+  <!-- ============ NEW VIDEO / IDEA LAB ============ -->
+  <section id="view-new" class="view">
+    <div class="view-head"><h2>New Video — Idea Lab</h2></div>
+    <div class="card flowcard">
+      <label for="topic-input">What should the short be about?</label>
+      <div class="topic-row">
+        <input id="topic-input" type="text" placeholder='A topic, trend, question… or type "surprise me"'>
+        <button id="btn-surprise" class="ghost">🎲 Surprise me</button>
+      </div>
+      <div class="flow-actions">
+        <button id="btn-generate-ideas" class="primary">Generate ideas</button>
+      </div>
+      <div id="idea-results"></div>
+      <div id="idea-lab-research" class="research-slot"></div>
+    </div>
+  </section>
+
+  <!-- ============ PROJECT DETAIL ============ -->
+  <section id="view-project" class="view">
+    <div class="view-head">
+      <h2 id="proj-title">Project</h2>
+      <div class="head-actions">
+        <button id="btn-back" class="ghost">← Library</button>
+      </div>
+    </div>
+
+    <div id="proj-stages" class="stages">
+      <button data-stage="idea" class="stage-btn">Idea</button>
+      <button data-stage="research" class="stage-btn">Research</button>
+      <button data-stage="script" class="stage-btn">Script</button>
+      <button data-stage="render" class="stage-btn">Render</button>
+      <button data-stage="review" class="stage-btn">Review & Publish</button>
+    </div>
+
+    <!-- IDEA stage -->
+    <div id="pstage-idea" class="pstage">
+      <div class="card"><h3>Chosen idea</h3><div id="p-idea"></div></div>
+    </div>
+
+    <!-- RESEARCH stage -->
+    <div id="pstage-research" class="pstage">
+      <div class="card">
+        <h3>Research (public sources, cited)</h3>
+        <p class="muted">StoryForge separates verified references, weak discussion signals, and fiction. It never calls something "trending" without evidence.</p>
+        <button id="btn-run-research" class="primary">Research topic now</button>
+        <div id="p-research"></div>
+      </div>
+    </div>
+
+    <!-- SCRIPT stage -->
+    <div id="pstage-script" class="pstage">
+      <div class="card">
+        <h3>Script, characters & world</h3>
+        <div id="p-script"></div>
+      </div>
+    </div>
+
+    <!-- RENDER stage -->
+    <div id="pstage-render" class="pstage">
+      <div class="card">
+        <h3>Render</h3>
+        <div class="render-controls">
+          <label>Quality:
+            <select id="quality-select">
+              <option value="draft">Draft (fast)</option>
+              <option value="standard" selected>Standard</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label>Duration: <input id="duration-input" type="number" min="15" max="60" value="30" style="width:70px"> sec</label>
+          <button id="btn-render" class="primary big">🎬 Render video</button>
+        </div>
+        <div id="render-progress" class="progress-wrap hidden">
+          <div class="progress-bar"><div id="render-bar" class="bar"></div></div>
+          <div id="render-stage-label">starting…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- REVIEW stage -->
+    <div id="pstage-review" class="pstage">
+      <div class="card">
+        <h3>Review</h3>
+        <div id="p-review"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PLUGINS ============ -->
+  <section id="view-plugins" class="view">
+    <div class="view-head">
+      <h2>Integrations</h2>
+      <div class="head-actions"><button id="btn-plugin-health" class="ghost">Run health checks</button></div>
+    </div>
+    <p class="muted">Honest status only: <b class="st-working">working</b> = verified on this machine · <b class="st-detected">detected</b> = found, op not run · <b class="st-config">config-only</b> = needs your credentials · <b class="st-research">research</b> = real provider, not installed here. StoryForge does not auto-install integrations.</p>
+    <div id="plugin-legend"></div>
+    <div id="plugin-categories"></div>
+  </section>
+
+  <!-- ============ LOGS ============ -->
+  <section id="view-logs" class="view">
+    <div class="view-head"><h2>Activity Log</h2></div>
+    <div id="log-list" class="logbox"></div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section id="view-settings" class="view">
+    <div class="view-head"><h2>Settings</h2></div>
+    <div class="card">
+      <h3>Storage & privacy</h3>
+      <p>Everything lives under <code>F:\project 3</code> — source, renders, cache, tools, logs. Nothing is written to C:. Secret values (API keys, OAuth tokens) are stored via Windows DPAPI/credential storage, never in files that ship with the repo or logs.</p>
+      <div id="privacy-view"></div>
+    </div>
+    <div class="card">
+      <h3>YouTube publishing (optional)</h3>
+      <p class="muted">Official YouTube Data API v3 with OAuth. You must create your own Google Cloud OAuth client (guide in docs/PUBLISHING.md). Uploads default to <b>private</b> and always require explicit confirmation.</p>
+      <div id="yt-setup"></div>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast"></div>
+<script src="/public/app.js"></script>
+</body>
+</html>
