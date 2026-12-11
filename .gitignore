@@ -1,0 +1,48 @@
+# === Caches, temp, tools — never commit ===
+.npm-cache/
+.npm-prefix/
+.tmp/
+tmp/
+tools/
+downloads/
+
+# === Generated output (videos, renders, thumbnails) — keep out of Git ===
+output/
+renders/
+projects/*/renders/
+projects/*/output/
+*.mp4
+*.webm
+*.mov
+*.avi
+*.wav
+*.mp3
+*.flac
+
+# === Secrets & credentials — NEVER commit ===
+.env
+.env.*
+secrets/
+credentials/
+*.token
+*.key
+*.pem
+token_store/
+data/tokens/
+
+# === Dependencies & build ===
+node_modules/
+dist/
+build/
+.vite/
+
+# === Logs & OS junk ===
+logs/
+*.log
+npm-debug.log*
+Thumbs.db
+.DS_Store
+
+# === Project user data (local library DB) ===
+data/library.json
+data/*.local.json
