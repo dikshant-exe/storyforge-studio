@@ -37,7 +37,7 @@ async function renderSceneFrames(scene, script, opts = {}) {
 
   const heroSpec = script.characters.hero;
   const friendSpec = script.characters.friend;
-  const world = buildWorld(scene.world, { timeOfDay: scene.timeOfDay });
+  const world = buildWorld(scene.world, { timeOfDay: scene.timeOfDay, seed: `${scene.index}-${scene.beat}` });
   const lightPreset = LIGHT_PRESETS[world.light] || LIGHT_PRESETS.day;
 
   // dialogue timing within scene
@@ -63,6 +63,9 @@ async function renderSceneFrames(scene, script, opts = {}) {
     const lineIdx = Math.min(lines.length - 1, Math.floor(tScene / lineDur));
     const line = lines[lineIdx];
     const speaking = line && line.who;
+
+    // ---- title card overlay during first 1.4s of the video ----
+    const isTitleCard = scene.index === 0 && tScene < 1.4;
 
     // ---- camera choreography ----
     const cam = cameraForProfile(scene.camera, tScene, scene.duration, w, h);
@@ -104,14 +107,16 @@ async function renderSceneFrames(scene, script, opts = {}) {
       boxes.push(...friendBoxes);
     }
 
-    // scene props
+    // scene props — deterministic per scene
     if (scene.world === 'classroom') {
       boxes.push(...buildProp('school-desk', V.make(-1.9, 0, 0.8)));
       boxes.push(...buildProp('school-desk', V.make(1.9, 0, 0.8)));
+      boxes.push(...buildProp('clock', V.make(0, 0, -3.6)));
     }
     if (scene.world === 'room') {
       boxes.push(...buildProp('bed', V.make(-2.3, 0, -2.0)));
       boxes.push(...buildProp('rug', V.make(0.4, 0, 0.6)));
+      boxes.push(...buildProp('phone', V.make(1.6, 0, 1.4)));
     }
     if (scene.world === 'park') { /* trees already in world */ }
 
@@ -128,13 +133,34 @@ async function renderSceneFrames(scene, script, opts = {}) {
     // ---- caption overlay (bottom-safe band) ----
     const fb = { w, h, buf };
     const captionText = line ? line.text : '';
-    if (captionText) {
+    if (isTitleCard) {
+      // big title + fade-out feel (alpha via smaller scale early)
+      const p = tScene / 1.4; // 0..1
+      const tScale = Math.max(3, Math.floor(w / 42));
+      const maxW = w - 2 * Math.floor(VIDEO.SAFE.left * (w / VIDEO.W));
+      const wrapped = wrapText(script.title.toUpperCase(), maxW, tScale);
+      const lineH = 9 * tScale;
+      const blockH = wrapped.length * lineH;
+      let y = Math.floor(h * 0.38) - blockH / 2;
+      // darken band behind title for punch
+      darkenBand(fb, y - lineH, blockH + 2 * lineH, 0.45);
+      for (const wl of wrapped) {
+        drawTextCentered(fb, wl, y, tScale, { r: 255, g: 214, b: 90 }, { outline: true });
+        y += lineH;
+      }
+      if (p > 0.85) {
+        // subtle "soon" subtitle
+        drawTextCentered(fb, 'A BLOCKY STORY', Math.floor(h * 0.38) + blockH / 2 + lineH, Math.max(2, Math.floor(w / 135)), { r: 255, g: 255, b: 255 }, { outline: true });
+      }
+    } else if (captionText) {
       const scale = Math.max(2, Math.floor(w / 90)); // ~6px font * scale
       const maxW = w - 2 * (VIDEO.SAFE.left * (w / VIDEO.W));
       const wrapped = wrapText(captionText, maxW, scale);
       const lineH = 9 * scale; // 7 glyph + 2 gap
       const blockH = wrapped.length * lineH;
       let y = h - Math.floor(VIDEO.SAFE.bottom * (h / VIDEO.H)) - blockH;
+      // semi-dark backing band for readability
+      darkenBand(fb, y - scale * 2, blockH + scale * 4, 0.35);
       for (const wl of wrapped) {
         drawTextCentered(fb, wl, y, scale, { r: 255, g: 255, b: 255 }, { outline: true });
         y += lineH;
@@ -147,6 +173,22 @@ async function renderSceneFrames(scene, script, opts = {}) {
   }
 
   return { frameFiles, fps, w, h, captions };
+}
+
+/** darken a horizontal band by factor (0..1) — backing for captions/titles */
+function darkenBand(fb, y0, height, factor) {
+  const { w, h, buf } = fb;
+  const y1 = Math.min(h, y0 + height);
+  y0 = Math.max(0, Math.floor(y0));
+  for (let y = y0; y < y1; y++) {
+    const row = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const o = row + x * 4;
+      buf[o] = buf[o] * (1 - factor);
+      buf[o + 1] = buf[o + 1] * (1 - factor);
+      buf[o + 2] = buf[o + 2] * (1 - factor);
+    }
+  }
 }
 
 function cameraForProfile(profile, t, dur, w, h) {

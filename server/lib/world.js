@@ -3,8 +3,16 @@
  * StoryForge — blocky character / prop / environment builders.
  * Original geometry: head, torso, arms, legs (blocky toy proportions),
  * expressive faces via per-scene parameters, simple props, sets.
+ * All randomness is SEEDED so every frame of a scene renders identically.
  */
 const { V } = require('./raster');
+
+function seededRandom(seed) {
+  let s = 0;
+  const str = String(seed);
+  for (let i = 0; i < str.length; i++) s = (s * 31 + str.charCodeAt(i)) >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
 
 const DEFAULT_CHAR = {
   // palette (all original)
@@ -15,10 +23,10 @@ const DEFAULT_CHAR = {
   hair: '#3b2a20',
   eyes: '#1a1a1a',
   mouth: '#7a3b2e',
-  headW: 0.55, headH: 0.55, headD: 0.55,
+  headW: 0.72, headH: 0.62, headD: 0.62,
   torsoW: 0.72, torsoH: 0.75, torsoD: 0.4,
-  armW: 0.18, armH: 0.68, armD: 0.18,
-  legW: 0.24, legH: 0.8, legD: 0.24,
+  armW: 0.20, armH: 0.68, armD: 0.20,
+  legW: 0.26, legH: 0.8, legD: 0.26,
   height: 1.0 // scale multiplier
 };
 
@@ -96,52 +104,60 @@ function buildCharacter(spec = {}, pose = {}) {
   });
 
   // FACE (front of head, z+): eyes + brows + mouth as thin boxes
-  const fz = c.headD / 2 + 0.012;
-  const eyeY = headY + c.headH * 0.12;
-  const eyeDX = c.headW * 0.18;
+  const fz = c.headD / 2 + 0.015;
+  const eyeY = headY + c.headH * 0.10;
+  const eyeDX = c.headW * 0.17;
   const expression = pose.expression || 'neutral';
-  const eyeH = expression === 'shocked' ? 0.14 : expression === 'wide' ? 0.12 : 0.09;
+  const eyeH = expression === 'shocked' ? 0.15 : expression === 'wide' ? 0.13 : 0.10;
+  const eyeW = expression === 'shocked' || expression === 'wide' ? 0.11 : 0.09;
   for (const side of [-1, 1]) {
     boxes.push({
       pos: V.make(side * eyeDX, eyeY, fz),
-      size: { x: 0.09, y: eyeH, z: 0.02 },
+      size: { x: eyeW, y: eyeH, z: 0.025 },
       rot: { x: 0, y: 0, z: headTilt },
       color: c.eyes, role: 'eye'
     });
+    // eye shine dot (small light box upper-right of eye)
+    boxes.push({
+      pos: V.make(side * eyeDX + eyeW * 0.18, eyeY + eyeH * 0.22, fz + 0.01),
+      size: { x: eyeW * 0.35, y: eyeH * 0.35, z: 0.012 },
+      rot: { x: 0, y: 0, z: headTilt },
+      color: '#ffffff', role: 'eye-shine'
+    });
     // brows
-    const browY = eyeY + 0.11 + (expression === 'angry' ? -0.03 * side * -1 : 0);
+    const browY = eyeY + 0.13 + (expression === 'angry' ? -0.04 * side * -1 : 0);
     const browRot = expression === 'angry' ? 0.25 * side * -1 : expression === 'sad' ? -0.2 * side : 0;
     boxes.push({
       pos: V.make(side * eyeDX, browY, fz),
-      size: { x: 0.12, y: 0.035, z: 0.02 },
+      size: { x: 0.14, y: 0.045, z: 0.025 },
       rot: { x: 0, y: 0, z: headTilt + browRot },
       color: c.hair, role: 'brow'
     });
   }
   // mouth
-  const mouthY = headY - c.headH * 0.18;
+  const mouthY = headY - c.headH * 0.20;
   const mouthSpec = {
-    neutral: { w: 0.16, h: 0.045, rot: 0 },
-    smile: { w: 0.22, h: 0.05, rot: 0 },
-    open_smile: { w: 0.24, h: 0.12, rot: 0 },
-    shocked: { w: 0.12, h: 0.16, rot: 0 },
-    sad: { w: 0.18, h: 0.05, rot: 0 },
-    angry: { w: 0.2, h: 0.05, rot: 0 },
-    talking: { w: 0.14, h: 0.1, rot: 0 }
-  }[expression] || { w: 0.16, h: 0.05, rot: 0 };
+    neutral: { w: 0.17, h: 0.05, rot: 0 },
+    smile: { w: 0.24, h: 0.055, rot: 0 },
+    open_smile: { w: 0.26, h: 0.13, rot: 0 },
+    shocked: { w: 0.13, h: 0.17, rot: 0 },
+    sad: { w: 0.19, h: 0.05, rot: 0 },
+    angry: { w: 0.21, h: 0.05, rot: 0 },
+    talking: { w: 0.15, h: 0.11, rot: 0 }
+  }[expression] || { w: 0.17, h: 0.05, rot: 0 };
   boxes.push({
     pos: V.make(0, mouthY, fz),
-    size: { x: mouthSpec.w, y: mouthSpec.h, z: 0.02 },
+    size: { x: mouthSpec.w, y: mouthSpec.h, z: 0.025 },
     rot: { x: 0, y: 0, z: headTilt + mouthSpec.rot },
     color: expression === 'shocked' || expression === 'talking' || expression === 'open_smile' ? '#5a2420' : c.mouth,
     role: 'mouth'
   });
   if (expression === 'smile' || expression === 'open_smile') {
-    // smile "curve" via two angled boxes
+    // smile "curve" via two angled boxes (cheeks)
     for (const side of [-1, 1]) {
       boxes.push({
-        pos: V.make(side * 0.08, mouthY + 0.025, fz),
-        size: { x: 0.09, y: 0.04, z: 0.02 },
+        pos: V.make(side * 0.09, mouthY + 0.03, fz),
+        size: { x: 0.10, y: 0.045, z: 0.025 },
         rot: { x: 0, y: 0, z: headTilt + side * -0.5 },
         color: c.mouth, role: 'smile-corner'
       });
@@ -231,6 +247,7 @@ function buildProp(kind, at = V.make(0, 0, 0), scale = 1) {
 function buildWorld(kind, opts = {}) {
   const boxes = [];
   const timeOfDay = opts.timeOfDay || 'day';
+  const rand = seededRandom(kind + '|' + (opts.seed || 'w1'));
   const palette = {
     day: { skyTop: '#4a90d9', skyBottom: '#bfe3ff', light: 'day', ground: '#7ec850' },
     afternoon: { skyTop: '#f5a623', skyBottom: '#ffd89b', light: 'warm', ground: '#c9a15a' },
@@ -269,15 +286,19 @@ function buildWorld(kind, opts = {}) {
       }
       // sidewalk
       boxes.push({ pos: V.make(0, 0.02, 3.2), size: { x: W, y: 0.1, z: 1.4 }, color: '#95a5a6' });
-      // buildings (blocky skyline backdrop)
+      // buildings (blocky skyline backdrop) — seeded, deterministic every frame
       const bld = [[-5.8, 4, 5, '#7f8c8d'], [-3.2, 6, 6, '#95a5a6'], [4.2, 5, 4.5, '#b07a4e'], [6.2, 7, 5.5, '#7f8c8d'], [0.5, 3.4, 3, '#e0a96d']];
-      for (const [bx, bh, bd, col] of bld) {
-        boxes.push({ pos: V.make(bx, bh / 2, -4.5 - Math.random() * 0.1), size: { x: 2.2, y: bh, z: bd * 0.8 }, color: col });
-        // windows
+      for (const [bi, bl] of bld.entries()) {
+        const bx = bl[0], bh = bl[1], bd = bl[2], col = bl[3];
+        const bz = -4.5 - (bi * 0.02); // stable per-building offset
+        boxes.push({ pos: V.make(bx, bh / 2, bz), size: { x: 2.2, y: bh, z: bd * 0.8 }, color: col });
+        // windows — seeded pattern, identical every frame
+        const brand = seededRandom('bld' + bi);
         for (let wy = 1; wy < bh - 0.6; wy += 0.9) {
           for (let wx = -0.8; wx <= 0.8; wx += 0.55) {
-            if (Math.random() > 0.35) {
-              boxes.push({ pos: V.make(bx + wx, wy, -4.5 + 0.92 * (bd * 0.8) / 2 * -1 + 0.02), size: { x: 0.32, y: 0.45, z: 0.06 }, color: Math.random() > 0.4 ? '#ffe9a8' : '#5d6d7e' });
+            if (brand() > 0.35) {
+              const frontZ = bz + (bd * 0.8) / 2 + 0.03;
+              boxes.push({ pos: V.make(bx + wx, wy, frontZ), size: { x: 0.32, y: 0.45, z: 0.06 }, color: brand() > 0.4 ? '#ffe9a8' : '#5d6d7e' });
             }
           }
         }

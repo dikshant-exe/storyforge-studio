@@ -1,6 +1,6 @@
 'use strict';
 /**
- * StoryForge — Story engine: turns a topic/seed into original story ideas,
+ * StoryForge - Story engine: turns a topic/seed into original story ideas,
  * full scripts, character/world bibles, shot lists, and caption timing.
  * 100% local template-driven generation (no API needed) + pluggable LLM
  * providers (Ollama/Z.ai/etc.) to enrich when configured.
@@ -9,7 +9,7 @@
 const IDEA_ARCS = [
   {
     arc: 'wish-gone-wrong',
-    premise: 'A blocky teen gets exactly what they wished for — and it costs more than they expected.',
+    premise: 'A blocky teen gets exactly what they wished for - and it costs more than they expected.',
     beats: ['ordinary-day', 'the-wish', 'it-works', 'the-price', 'the-mess', 'the-choice', 'the-fix'],
     tone: 'comedic-hearted'
   },
@@ -78,7 +78,7 @@ function matchTopic(topic) {
 }
 
 /**
- * generateIdeas(topic, count) — original story idea options with honest scoring.
+ * generateIdeas(topic, count) - original story idea options with honest scoring.
  * Returns array of ideas: { id, title, premise, arc, scores, rationale }
  */
 function generateIdeas(topic, count = 3) {
@@ -100,7 +100,7 @@ function generateIdeas(topic, count = 3) {
     const friend = pick(rand, NAMES.filter(n => n !== hero));
     const worldKind = topicCfg ? topicCfg.world : pick(rand, ['room', 'classroom', 'hallway', 'park', 'street']);
     const titleTemplates = [
-      `${t ? t.replace(/\?$/, '') : 'The Day Everything Changed'} — But Blocky`,
+      `${t ? t.replace(/\?$/, '') : 'The Day Everything Changed'} - But Blocky`,
       `What Happens When ${hero} ${arc.arc === 'countdown-day' ? 'Turns 17' : 'Breaks the Rules'}`,
       `${hero}'s ${pick(rand, ['Worst', 'Weirdest', 'Longest'])} ${pick(rand, ['Day', 'Hour', 'Morning'])}`,
       `The ${pick(rand, ['Misunderstanding', 'Secret', 'Wish', 'Tradition'])} That ${pick(rand, ['Broke', 'Saved', 'Changed'])} Everything`
@@ -125,7 +125,7 @@ function generateIdeas(topic, count = 3) {
       world: worldKind,
       hero, friend,
       scores,
-      scoring_note: 'Scores are StoryForge heuristic estimates for planning only — not predictions of performance.',
+      scoring_note: 'Scores are StoryForge heuristic estimates for planning only - not predictions of performance.',
       surprise
     });
   }
@@ -133,7 +133,7 @@ function generateIdeas(topic, count = 3) {
 }
 
 /**
- * buildScript(idea, opts) → complete production script:
+ * buildScript(idea, opts) -> complete production script:
  * characters, world, timed scenes with dialogue, actions, camera, captions.
  */
 function buildScript(idea, opts = {}) {
@@ -218,7 +218,7 @@ function buildScript(idea, opts = {}) {
   const fallbackLine = (beat, i) => [
     { who: 'hero', text: `So this is "${beat.replace(/-/g, ' ')}"... not what I planned.`, expression: 'neutral' },
     { who: 'friend', text: `Since when does anything go to plan?`, expression: 'smile' }
-  ][i % 2];
+  ];
 
   const scenes = [];
   let t = 0;
