@@ -14,6 +14,7 @@ const story = require('./lib/story');
 const research = require('./lib/research');
 const tts = require('./lib/tts_sapi');
 const ffmpegPipe = require('./lib/ffmpeg_pipe');
+const youtube = require('./lib/youtube');
 const pluginRegistry = require('./plugins/registry');
 
 const MIME = {
@@ -177,6 +178,84 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/plugins/health' && req.method === 'GET') {
       const results = await pluginRegistry.runHealthChecks();
       return json(res, 200, results);
+    }
+
+    // ---------- YouTube (optional, official API, safe defaults) ----------
+    // NOTE: secrets are never returned to the client — only presence flags.
+    if (p === '/api/youtube/status' && req.method === 'GET') {
+      const cfg = await youtube.getConfig();
+      const tokens = await youtube.loadTokens();
+      return json(res, 200, {
+        configured: Boolean(cfg?.client_id),
+        connected: Boolean(tokens?.refresh_token),
+        redirectPort: 4318
+      });
+    }
+    if (p === '/api/youtube/connect' && req.method === 'POST') {
+      const b = await readBody(req);
+      // body may carry new credentials, or be empty to re-run consent with saved config
+      let clientId = String(b.client_id || '');
+      let clientSecret = String(b.client_secret || '');
+      if (!clientId || !clientSecret) {
+        const cfg = await youtube.getConfig();
+        if (!cfg?.client_id || !cfg?.client_secret) {
+          return json(res, 400, { error: 'client_id and client_secret required' });
+        }
+        clientId = cfg.client_id;
+        clientSecret = cfg.client_secret;
+      }
+      await youtube.saveConfig({ client_id: clientId, client_secret: clientSecret });
+      try {
+        await youtube.startOAuthFlow(clientId, clientSecret);
+        return json(res, 200, { connected: true });
+      } catch (e) {
+        return json(res, 502, { error: 'OAuth flow failed: ' + e.message });
+      }
+    }
+    if (p === '/api/youtube/disconnect' && req.method === 'POST') {
+      youtube.clearTokens();
+      return json(res, 200, { connected: false });
+    }
+    if (p === '/api/youtube/upload' && req.method === 'POST') {
+      const b = await readBody(req);
+      const proj = library.getProject(b.projectId);
+      if (!proj) return json(res, 404, { error: 'project not found' });
+      const latest = proj.renders?.[proj.renders.length - 1];
+      if (!latest || !fs.existsSync(latest.video)) return json(res, 400, { error: 'no rendered video — render first' });
+
+      // COPPA: explicit choice required, never defaulted
+      if (typeof b.madeForKids !== 'boolean') return json(res, 400, { error: 'madeForKids (true/false) is required — COPPA declaration must be explicit' });
+      // Public visibility requires double explicit consent from the user
+      const privacy = b.privacy || 'private';
+      if (privacy === 'public' && !b.forcePublic) return json(res, 400, { error: 'public visibility requires forcePublic: true (explicit confirmation)' });
+      if (!b.confirm) return json(res, 400, { error: 'confirm: true required — uploads are never silent' });
+      if (!/^(private|unlisted|public)$/.test(privacy)) return json(res, 400, { error: 'privacy must be private|unlisted|public' });
+
+      try {
+        const result = await youtube.uploadVideo({
+          file: latest.video,
+          title: b.title || proj.name,
+          description: b.description || '',
+          tags: Array.isArray(b.tags) ? b.tags : [],
+          privacy,
+          forcePublic: Boolean(b.forcePublic),
+          madeForKids: b.madeForKids
+        });
+        // record the upload on the project's render record
+        const lib = library.listProjects();
+        const rIdx = lib.projects.findIndex(x => x.id === proj.id);
+        if (rIdx !== -1) {
+          const rNo = lib.projects[rIdx].renders.length - 1;
+          lib.projects[rIdx].renders[rNo].upload = {
+            ...result, madeForKids: b.madeForKids, privacy, at: new Date().toISOString()
+          };
+          library.savePublic(lib);
+        }
+        return json(res, 200, result);
+      } catch (e) {
+        log.error('youtube', `upload failed: ${e.message}`);
+        return json(res, 502, { error: e.message });
+      }
     }
 
     // ---------- media files ----------

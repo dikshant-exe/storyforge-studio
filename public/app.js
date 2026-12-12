@@ -242,12 +242,10 @@ function renderReview(latest, p, box) {
       </div>
       <div style="flex:1;min-width:280px">
         ${kit ? renderKit(kit) : '<p class="muted">Marketing kit appears after render (see manifest).</p>'}
-        <div class="kit-section">
-          <h4>Next step — YouTube (optional)</h4>
-          <p class="muted">Official YouTube API upload. Default privacy: <b>private</b>. Requires your Google Cloud OAuth client — see Settings → YouTube. StoryForge will never silently publish.</p>
-        </div>
+        ${renderUploadPanel(latest, p)}
       </div>
     </div>`;
+  wireUploadPanel(p);
 }
 
 function renderKit(kit) {
@@ -355,6 +353,154 @@ async function loadLogs() {
   box.scrollTop = box.scrollHeight;
 }
 
+// ---------- YouTube settings ----------
+async function loadYouTubeStatus() {
+  try {
+    const st = await api('/api/youtube/status');
+    renderYouTubeSetup(st);
+  } catch (e) {
+    $('#yt-setup').innerHTML = `<p class="muted">YouTube status unavailable: ${esc(e.message)}</p>`;
+  }
+}
+
+function renderYouTubeSetup(st) {
+  const box = $('#yt-setup');
+  if (st.connected) {
+    box.innerHTML = `
+      <div class="source-item fact"><div class="src-label">connected</div>
+        <p>Your Google account is linked (offline refresh token stored, DPAPI-encrypted). Uploads from the Review stage will work.</p></div>
+      <div style="margin-top:12px"><button id="btn-yt-disconnect" class="ghost">Disconnect account</button></div>`;
+    $('#btn-yt-disconnect').onclick = async () => {
+      try {
+        await api('/api/youtube/disconnect', { method: 'POST' });
+        toast('YouTube disconnected');
+        loadYouTubeStatus();
+      } catch (e) { toast(e.message, true); }
+    };
+    return;
+  }
+  if (st.configured) {
+    box.innerHTML = `
+      <div class="source-item uncertain"><div class="src-label">configured, not connected</div>
+        <p>OAuth client saved. Finish connecting so your browser can authorize StoryForge.</p></div>
+      <div style="margin-top:12px"><button id="btn-yt-connect" class="primary">Connect Google account</button>
+      <button id="btn-yt-disconnect" class="ghost">Forget setup</button></div>`;
+    wireConnect({ reconnect: false });
+    return;
+  }
+  box.innerHTML = `
+    <ol style="margin:8px 0 12px 20px;line-height:1.8">
+      <li>Google Cloud Console → enable <b>YouTube Data API v3</b></li>
+      <li>Create OAuth client ID (<b>Desktop app</b>)</li>
+      <li>Enable test user + scope <code>youtube.upload</code></li>
+    </ol>
+    <div class="yt-form">
+      <label>Client ID<input id="yt-client-id" type="text" placeholder="xxxxx.apps.googleusercontent.com"></label>
+      <label>Client secret<input id="yt-client-secret" type="password" placeholder="paste secret"></label>
+      <button id="btn-yt-connect" class="primary">Save & Connect</button>
+    </div>
+    <p class="muted" style="margin-top:8px">Secrets go to DPAPI-encrypted storage on this machine only — never in git, logs, or plain files. A browser tab opens for Google consent (localhost:4318).</p>`;
+  wireConnect({ reconnect: true });
+}
+
+function wireConnect({ reconnect }) {
+  const btn = $('#btn-yt-connect');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.textContent = 'Waiting for Google consent…';
+    try {
+      const body = reconnect
+        ? {}
+        : { client_id: $('#yt-client-id').value.trim(), client_secret: $('#yt-client-secret').value.trim() };
+      if (reconnect && (!body.client_id || !body.client_secret)) throw new Error('Client ID and secret required');
+      await api('/api/youtube/connect', { method: 'POST', body });
+      toast('YouTube connected ✅');
+      loadYouTubeStatus();
+    } catch (e) {
+      toast(e.message, true);
+      loadYouTubeStatus();
+    }
+    btn.disabled = false;
+  };
+}
+
+// ---------- upload flow (Review & Publish stage) ----------
+function renderUploadPanel(latest, p) {
+  const kit = p.kit;
+  const uploaded = latest.upload;
+  if (uploaded) {
+    return `
+      <div class="kit-section"><h4>Uploaded to YouTube</h4>
+        <div class="source-item fact"><div class="src-label">${esc(uploaded.privacy)} · made for kids: ${uploaded.madeForKids ? 'yes' : 'no'}</div>
+          <a href="${esc(uploaded.url)}" target="_blank" rel="noopener">${esc(uploaded.url)}</a>
+          <p class="muted" style="font-size:11px">uploaded ${fmtDate(uploaded.at)}</p></div>
+      </div>`;
+  }
+  return `
+    <div class="kit-section"><h4>Next step — YouTube upload (optional)</h4>
+      <p class="muted">Official YouTube Data API v3. Uploads default to <b>private</b>. Requires your Google Cloud OAuth client — <a href="#" id="lnk-goto-settings">Settings → YouTube</a>.</p>
+      <div class="yt-upload-form">
+        <label>Title<input id="up-title" type="text" value="${esc(kit?.recommendedTitle || p.name)}" maxlength="100"></label>
+        <label>Description<textarea id="up-desc" rows="5">${esc(kit?.description || '')}</textarea></label>
+        <label>Tags<input id="up-tags" type="text" value="${esc((kit?.tags || []).join(', '))}"></label>
+        <label>Privacy
+          <select id="up-privacy">
+            <option value="private" selected>Private (recommended)</option>
+            <option value="unlisted">Unlisted</option>
+            <option value="public">Public</option>
+          </select>
+        </label>
+        <label class="chk"><input id="up-kids" type="radio" name="mfk" value="yes"> Made for kids (COPPA — pick if content appeals to children)</label>
+        <label class="chk"><input id="up-notkids" type="radio" name="mfk" value="no"> Not made for kids</label>
+        <label class="chk"><input id="up-confirm" type="checkbox"> I reviewed the video + metadata above and want to upload it now</label>
+        <button id="btn-upload" class="primary">⬆ Upload to YouTube</button>
+        <div id="upload-status"></div>
+      </div>
+    </div>`;
+}
+
+function wireUploadPanel(p) {
+  const goto = $('#lnk-goto-settings');
+  if (goto) goto.onclick = (e) => { e.preventDefault(); showView('settings'); };
+  const btn = $('#btn-upload');
+  if (!btn) return;
+  btn.onclick = async () => {
+    const status = $('#upload-status');
+    const kidsRadio = document.querySelector('input[name="mfk"]:checked');
+    if (!kidsRadio) { toast('Choose "made for kids" (yes/no) first — COPPA requires an explicit choice', true); return; }
+    if (!$('#up-confirm').checked) { toast('Check the review confirmation box first', true); return; }
+    const privacy = $('#up-privacy').value;
+    if (privacy === 'public' && !window.confirm('Upload as PUBLIC? The video will be visible to everyone. OK to continue.')) return;
+
+    btn.disabled = true; btn.textContent = 'Uploading…';
+    status.textContent = 'Uploading (resumable)…';
+    try {
+      const r = await api('/api/youtube/upload', {
+        method: 'POST',
+        body: {
+          projectId: p.id,
+          title: $('#up-title').value.trim(),
+          description: $('#up-desc').value,
+          tags: $('#up-tags').value.split(',').map(s => s.trim()).filter(Boolean),
+          privacy,
+          forcePublic: privacy === 'public',
+          madeForKids: kidsRadio.value === 'yes',
+          confirm: true
+        }
+      });
+      toast('Uploaded to YouTube ✅');
+      status.innerHTML = `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a> (private — review it there)`;
+      const fresh = await api(`/api/projects/${p.id}`);
+      state.currentProject = fresh;
+      renderProjectStages(fresh);
+    } catch (e) {
+      toast(e.message, true);
+      status.textContent = 'Upload failed: ' + e.message;
+      btn.disabled = false; btn.textContent = '⬆ Upload to YouTube';
+    }
+  };
+}
+
 // ---------- settings ----------
 function renderSettings(h) {
   $('#privacy-view').innerHTML = `
@@ -409,6 +555,7 @@ function init() {
   });
 
   checkHealth().then(renderSettings);
+  loadYouTubeStatus();
   loadProjects();
   setInterval(() => { if (state.view === 'logs') loadLogs(); }, 4000);
 }

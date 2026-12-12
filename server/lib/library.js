@@ -89,6 +89,11 @@ function listProjects() {
   return lib;
 }
 
+/** Save a whole library object (used by endpoints that patch nested records). */
+function savePublic(lib) {
+  saveLib(lib);
+}
+
 function uniqueOutputPath(baseName, ext) {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
   let f = path.join(OUTPUT_DIR, `${baseName}${ext}`);
@@ -112,5 +117,5 @@ function addRenderRecord(projectId, rec) {
 
 module.exports = {
   createProject, getProject, updateProject, archiveProject, restoreProject,
-  listProjects, uniqueOutputPath, addRenderRecord
+  listProjects, savePublic, uniqueOutputPath, addRenderRecord
 };

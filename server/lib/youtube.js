@@ -62,10 +62,7 @@ const TOKEN_ENC_FILE = path.join(ROOT, 'data', '.youtube-token.dpapi');
 function dpapiProtect(plain) {
   return new Promise((resolve, reject) => {
     const b64 = Buffer.from(plain, 'utf8').toString('base64');
-    const ps = `$b=[Convert]::FromBase64String('${b64}'); $p=[Security.Cryptography.ProtectedData]::Protect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($p)`;
-    const script = path.join(ROOT, '.tmp', 'dpapi-protect.ps1');
-    fs.mkdirSync(path.dirname(script), { recursive: true });
-    fs.writeFileSync(script, ps, 'utf8');
+    const ps = `Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String('${b64}'); $p=[Security.Cryptography.ProtectedData]::Protect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($p)`;
     execFile('powershell', ['-NoProfile', '-Command', ps], (err, stdout) => {
       if (err) return reject(err);
       resolve(String(stdout).trim());
@@ -74,7 +71,7 @@ function dpapiProtect(plain) {
 }
 function dpapiUnprotect(encB64) {
   return new Promise((resolve, reject) => {
-    const ps = `try { $p=[Convert]::FromBase64String('${String(encB64).trim()}'); $b=[Security.Cryptography.ProtectedData]::Unprotect($p,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Text.Encoding]::UTF8.GetString($b) } catch { Write-Output 'ERR' }`;
+    const ps = `Add-Type -AssemblyName System.Security; try { $p=[Convert]::FromBase64String('${String(encB64).trim()}'); $b=[Security.Cryptography.ProtectedData]::Unprotect($p,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Text.Encoding]::UTF8.GetString($b) } catch { Write-Output 'ERR' }`;
     execFile('powershell', ['-NoProfile', '-Command', ps], (err, stdout) => {
       if (err) return reject(err);
       const s = String(stdout).trim();
@@ -209,6 +206,11 @@ async function getConfig() {
   } catch { return null; }
 }
 
+/** Forget stored tokens (config stays — user can disconnect without losing setup). */
+function clearTokens() {
+  try { if (fs.existsSync(TOKEN_ENC_FILE)) fs.unlinkSync(TOKEN_ENC_FILE); return true; } catch { return false; }
+}
+
 /**
  * uploadVideo({file, title, description, tags, privacy='private'}) → {videoId, url}
  * Resumable upload via official videos.insert. REQUIRES explicit user confirm.
@@ -297,4 +299,4 @@ async function uploadVideo(opts) {
   return { videoId, url: `https://www.youtube.com/watch?v=${videoId}`, privacy };
 }
 
-module.exports = { startOAuthFlow, uploadVideo, getAccessToken, saveConfig, getConfig, loadTokens };
+module.exports = { startOAuthFlow, uploadVideo, getAccessToken, saveConfig, getConfig, loadTokens, clearTokens };

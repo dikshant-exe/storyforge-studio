@@ -32,7 +32,7 @@ Then open http://localhost:4317 in your browser (StoryForge does not auto-open i
 | FFmpeg encode to MP4 | ✅ Working once FFmpeg is in `tools/` (auto-checked) |
 | Captions (built-in bitmap font, burned in) | ✅ Working, local |
 | Thumbnail generator | ✅ Working, local |
-| YouTube upload | ⚠️ Implemented via official OAuth — requires YOUR Google Cloud setup |
+| YouTube upload | ⚠️ Fully wired (Settings → YouTube + Review & Publish) — activates once YOU complete Google Cloud OAuth setup |
 | Ollama / LM Studio / paid LLMs | ⚠️ Optional adapters — detected/configured, not installed by us |
 | Blender pipeline | ⚠️ Adapter ready — activates when Blender is installed & configured |
 

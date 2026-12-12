@@ -57,6 +57,10 @@ POST /api/ideas | /api/research       standalone
 GET  /api/voices            installed SAPI voices
 GET  /api/plugins           provider registry (honest statuses)
 GET  /api/plugins/health    local binary checks
+GET  /api/youtube/status    OAuth configured/connected flags (never secrets)
+POST /api/youtube/connect   save client id/secret (DPAPI) + run consent flow
+POST /api/youtube/disconnect  forget stored tokens
+POST /api/youtube/upload    guarded upload (madeForKids + confirm + privacy rules)
 GET  /media/*               output files (video/thumbnail)
 ```
 
