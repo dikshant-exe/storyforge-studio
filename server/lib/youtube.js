@@ -213,7 +213,18 @@ async function getConfig() {
  * uploadVideo({file, title, description, tags, privacy='private'}) → {videoId, url}
  * Resumable upload via official videos.insert. REQUIRES explicit user confirm.
  */
+/**
+ * uploadVideo(opts) — official YouTube Data API v3 resumable upload.
+ * Legal/compliance defaults (non-negotiable):
+ *  - privacy defaults to 'private'; public requires forcePublic from the user
+ *  - madeForKids is REQUIRED (COPPA): blocky cartoon content is often
+ *    child-directed; mislabeling is an FTC violation, so we never default it
+ *  - a provenance line is appended to the description (tool disclosure)
+ */
 async function uploadVideo(opts) {
+  if (typeof opts.madeForKids !== 'boolean') {
+    throw new Error('COPPA: you must explicitly set madeForKids true or false before uploading (blocky cartoon content is often child-directed).');
+  }
   const accessToken = await getAccessToken();
   if (!accessToken) throw new Error('YouTube not connected — complete OAuth setup in Settings first.');
   const privacy = opts.privacy || 'private'; // default private ALWAYS
@@ -221,14 +232,18 @@ async function uploadVideo(opts) {
     throw new Error('Public visibility requires explicit forcePublic=true from the user.');
   }
 
+  const PROVENANCE = 'Video made with StoryForge (original animation, voices, music).';
+  let description = String(opts.description || '');
+  if (!description.includes('StoryForge')) description = (description ? description.trimEnd() + '\n\n' : '') + PROVENANCE;
+
   const metadata = {
     snippet: {
       title: String(opts.title || 'Untitled').slice(0, 100),
-      description: String(opts.description || '').slice(0, 5000),
+      description: description.slice(0, 5000),
       tags: (opts.tags || []).slice(0, 30),
       categoryId: '24' // Entertainment
     },
-    status: { privacyStatus: privacy, selfDeclaredMadeForKids: false }
+    status: { privacyStatus: privacy, selfDeclaredMadeForKids: opts.madeForKids }
   };
 
   // initiate resumable session

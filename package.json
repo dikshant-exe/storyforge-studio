@@ -1,7 +1,7 @@
 {
   "name": "storyforge",
   "version": "0.1.0",
-  "description": "StoryForge — local-first creator studio that turns a topic into original Roblox-style vertical story shorts, rendered, voiced, captioned, and packaged for YouTube.",
+  "description": "StoryForge — local-first creator studio that turns a topic into original blocky-style vertical story shorts, rendered, voiced, captioned, and packaged for YouTube.",
   "private": true,
   "type": "commonjs",
   "scripts": {

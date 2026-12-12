@@ -1,8 +1,10 @@
-# StoryForge — Roblox-Style Shorts Creator Studio
+# StoryForge — Blocky-Style Shorts Creator Studio
 
 > Local-first creator platform: topic (or "surprise me") → original story → blocky 3D animation → voices → captions → real rendered vertical 9:16 MP4 → thumbnail + marketing kit → reviewable YouTube upload.
 
 **Honesty first:** StoryForge never guarantees views, virality, income, or unlimited free AI. It makes the best *local, free* workflow possible, and clearly labels everything that costs money, needs credentials, or isn't installed yet.
+
+**Legal safety by design:** all code, art, stories, characters, music, and dialogue are original; no third-party trademarks are used in the app, its branding, or its output (see `docs/LEGAL.md`). The blocky/toy-figure look is a generic aesthetic — this project is not affiliated with, endorsed by, or copying Roblox Corporation.
 
 ## Quick start
 
@@ -43,6 +45,7 @@ See `docs/INTEGRATIONS.md` for the full, honest integration matrix (research, ve
 - `docs/PLUGIN_SDK.md` — write your own provider plugin
 - `docs/PRIVACY.md` — exactly what stays local vs. leaves your machine
 - `docs/LIMITS.md` — honest limits of free/local AI and rendering
+- `docs/LEGAL.md` — trademark, copyright, COPPA, and disclosure notes
 
 ## Layout
 
@@ -57,4 +60,4 @@ docs/      Documentation
 
 ## License
 
-MIT for this repository's own code. Third-party tools keep their own licenses (FFmpeg: GPL/LGPL builds; asset packs: CC0/CC-BY as labeled). "Roblox-style" describes a visual aesthetic — this project is not affiliated with, endorsed by, or copying Roblox Corporation assets, games, or creators. All stories, characters, and generated content are original.
+MIT for this repository's own code (see `LICENSE`). Third-party tools keep their own licenses (FFmpeg: GPL/LGPL builds; asset packs: CC0/CC-BY as labeled). The blocky/toy-figure look is a generic visual aesthetic — this project is not affiliated with, endorsed by, or copying Roblox Corporation assets, games, or creators. All stories, characters, and generated content are original. See `docs/LEGAL.md` for trademark, copyright, COPPA, and disclosure guidance.

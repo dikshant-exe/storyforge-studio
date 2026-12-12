@@ -20,4 +20,4 @@
 Local rendering and (optionally) local LLM inference use **your** CPU/GPU and time. That's the trade for privacy and $0.
 
 ## "Roblox-style" clarification
-An aesthetic descriptor (blocky toy characters). StoryForge is not affiliated with, endorsed by, or copying Roblox Corporation assets, games, creators, or content. All characters, stories, worlds, music, and dialogue are original.
+We describe the look as **"blocky / toy-figure"** (a generic aesthetic). StoryForge is not affiliated with, endorsed by, or copying Roblox Corporation assets, games, creators, or content — and its branding never uses third-party marks. All characters, stories, worlds, music, and dialogue are original. See `docs/LEGAL.md`.

@@ -16,6 +16,8 @@ StoryForge uses the **official YouTube Data API v3** with OAuth 2.0. There is no
 ## Safety defaults (non-negotiable)
 - Uploads default to **private** (or unlisted if you choose). 
 - **Public visibility requires an explicit extra confirmation** in the app.
+- **"Made for kids" must be explicitly chosen at upload time** — StoryForge refuses to guess. Blocky, cartoon-style, toy-figure animation is often child-directed under COPPA; mislabeling is an FTC violation. When in doubt, mark it made for kids. (See https://support.google.com/youtube/answer/9383587)
+- A provenance line ("Video made with StoryForge (original animation, voices, music).") is auto-appended to the description as tool disclosure. Keep it.
 - Before upload, StoryForge shows the exact video + full metadata for review.
 - Progress, retryable errors, and the resulting URL are shown. Nothing is ever silently published or scheduled.
 

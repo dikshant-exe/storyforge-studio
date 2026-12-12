@@ -1,7 +1,7 @@
 # StoryForge Architecture
 
 ## What it is
-A local-first creator studio that turns a topic (or "surprise me") into an original, Roblox-style (blocky toy) animated vertical short — story, 3D render, voices, captions, marketing kit, and a reviewable YouTube upload path. Runs on plain Node.js (zero npm dependencies) + portable FFmpeg. Everything stays on `F:\project 3`.
+A local-first creator studio that turns a topic (or "surprise me") into an original, blocky-style (toy-figure) animated vertical short — story, 3D render, voices, captions, marketing kit, and a reviewable YouTube upload path. Runs on plain Node.js (zero npm dependencies) + portable FFmpeg. Everything stays on `F:\project 3`.
 
 ## Stack (verified on this machine)
 | Layer | Tech | Location |

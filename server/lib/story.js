@@ -67,6 +67,19 @@ function seededRandom(seed) {
   };
 }
 
+// Well-known third-party trademarks / IP names that must never leak into
+// generated titles, marketing copy, or published metadata. If a user topic
+// mentions one, it is replaced with a generic phrase instead.
+const IP_BLOCKLIST = /\b(roblox|minecraft|mario|luigi|zelda|nintendo|pokemon|pikachu|digimon|sonic|sega|hatsune|vocaloid|disney|pixar|marvel|dc comics|batman|superman|spider[- ]?man|iron man|avengers|star wars|jedi|yoda|mandalorian|harry potter|hogwarts|lord of the rings|gandalf|hobbit|game of thrones|naruto|one piece|luffy|dragon ball|goku|demon slayer|attack on titan|fortnite|among us|fall guys|gta|grand theft auto|call of duty|valorant|league of legends|league of legends|overwatch|apex legends|genshin|honkai|bluey|peppa pig|paw patrol| spongebob|teen titans|steven universe|adventure time|grinch|minions|shrek|frozen|elsa|anna|moana|encanto|barbie|lego|playmobil|nerf|xbox|playstation|xbox|nintendo switch)\b/gi;
+
+function sanitizeTopic(text) {
+  const t = String(text || '');
+  if (!IP_BLOCKLIST.test(t)) { IP_BLOCKLIST.lastIndex = 0; return t; }
+  IP_BLOCKLIST.lastIndex = 0;
+  const cleaned = t.replace(IP_BLOCKLIST, 'blocky').replace(/\bblocky blocky\b/gi, 'blocky').trim();
+  return cleaned;
+}
+
 function pick(rand, arr) { return arr[Math.floor(rand() * arr.length)]; }
 
 function matchTopic(topic) {
@@ -83,7 +96,7 @@ function matchTopic(topic) {
  */
 function generateIdeas(topic, count = 3) {
   const rand = seededRandom(topic + '|' + Date.now());
-  const t = String(topic || '').trim();
+  const t = sanitizeTopic(String(topic || '').trim());
   const surprise = !t || /surprise|random|anything/i.test(t);
   const topicCfg = surprise ? null : matchTopic(t);
 
@@ -105,7 +118,6 @@ function generateIdeas(topic, count = 3) {
       `${hero}'s ${pick(rand, ['Worst', 'Weirdest', 'Longest'])} ${pick(rand, ['Day', 'Hour', 'Morning'])}`,
       `The ${pick(rand, ['Misunderstanding', 'Secret', 'Wish', 'Tradition'])} That ${pick(rand, ['Broke', 'Saved', 'Changed'])} Everything`
     ];
-
     const scores = {
       originality: 3 + Math.floor(rand() * 3),
       hook: 3 + Math.floor(rand() * 3),
