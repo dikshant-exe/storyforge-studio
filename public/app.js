@@ -501,6 +501,74 @@ function wireUploadPanel(p) {
   };
 }
 
+// ---------- Studio Assistant ----------
+const assistant = {
+  open: false,
+  messages: []
+};
+
+function toggleAssistant(force) {
+  const panel = $('#assistant-panel');
+  const show = force !== undefined ? force : !assistant.open;
+  assistant.open = show;
+  panel.classList.toggle('hidden', !show);
+  $('#assistant-fab').classList.toggle('active', show);
+  if (show && !assistant.messages.length) {
+    addAssistantMsg('assistant', 'Hey! I\'m the Studio Assistant — offline, and I can see the project you have open. Ask me for topic ideas, a script review, research summaries, or help with anything in the app. Nothing you type leaves this machine.');
+  }
+  if (show) $('#assistant-input').focus();
+}
+
+function addAssistantMsg(role, text) {
+  assistant.messages.push({ role, text });
+  renderAssistantMsgs();
+}
+
+function renderAssistantMsgs() {
+  const box = $('#assistant-messages');
+  box.innerHTML = assistant.messages.map(m => `
+    <div class="amsg ${m.role}">
+      <div class="abubble">${formatAssistantText(m.text)}</div>
+    </div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function formatAssistantText(text) {
+  return esc(text)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/^- /gm, '• ')
+    .replace(/\n/g, '<br>');
+}
+
+async function sendAssistantMsg(text) {
+  const msg = String(text || '').trim();
+  if (!msg) return;
+  addAssistantMsg('user', msg);
+  $('#assistant-input').value = '';
+  const thinking = addAssistantThinking();
+  try {
+    const body = { message: msg };
+    if (state.currentProject) body.projectId = state.currentProject.id;
+    const r = await api('/api/assistant/chat', { method: 'POST', body });
+    $('#assistant-source').textContent = r.source === 'local' ? 'local' : r.source;
+    thinking.remove();
+    addAssistantMsg('assistant', r.reply);
+  } catch (e) {
+    thinking.remove();
+    addAssistantMsg('assistant', 'I hit an error: ' + e.message);
+  }
+}
+
+function addAssistantThinking() {
+  const box = $('#assistant-messages');
+  const el = document.createElement('div');
+  el.className = 'amsg assistant thinking';
+  el.innerHTML = '<div class="abubble">…</div>';
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+  return el;
+}
+
 // ---------- settings ----------
 function renderSettings(h) {
   $('#privacy-view').innerHTML = `
@@ -553,6 +621,13 @@ function init() {
     if (!btn) return;
     navigator.clipboard.writeText(btn.dataset.copy).then(() => toast('Copied'));
   });
+
+  // assistant
+  $('#assistant-fab').onclick = () => toggleAssistant();
+  $('#assistant-close').onclick = () => toggleAssistant(false);
+  $('#assistant-send').onclick = () => sendAssistantMsg($('#assistant-input').value);
+  $('#assistant-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAssistantMsg($('#assistant-input').value); });
+  $$('#assistant-chips .chip').forEach(c => c.onclick = () => sendAssistantMsg(c.dataset.q));
 
   checkHealth().then(renderSettings);
   loadYouTubeStatus();

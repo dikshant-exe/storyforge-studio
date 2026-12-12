@@ -15,6 +15,8 @@ npm start
 
 Then open http://localhost:4317 in your browser (StoryForge does not auto-open it).
 
+**Studio Assistant:** click the 💬 button (bottom-right) — an offline helper that knows your open project: topic coaching, script feedback, research summaries, render/publishing help. Zero network calls.
+
 - **Zero npm dependencies.** Runs on plain Node.js ≥ 20.
 - **Zero cloud calls by default.** The sample workflow needs no API key, no sign-in.
 - **Everything stays on F:.** Cache, renders, tool downloads, and projects live under `F:\project 3`.
@@ -24,6 +26,7 @@ Then open http://localhost:4317 in your browser (StoryForge does not auto-open i
 | Capability | Status |
 | --- | --- |
 | Idea Lab (topic → original story ideas) | ✅ Working, local, no key |
+| Studio Assistant (offline project-aware helper) | ✅ Working, local, no key |
 | Research panel (free public sources, citations) | ✅ Working where network allows |
 | Script / character & world bibles (editable) | ✅ Working, local |
 | Blocky 3D software renderer (original, in-repo) | ✅ Working — renders real PNG frames |

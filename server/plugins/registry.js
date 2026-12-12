@@ -120,6 +120,13 @@ const PROVIDERS = [
 
   // ================= CATEGORY 3: LLM / scriptwriting =================
   {
+    id: 'llm.assistant-local', category: 'llm', name: 'Studio Assistant (local helper)',
+    source: 'in-repo', license: 'MIT', cost: 'Free, offline', credentials: null, local: true,
+    capabilities: ['chat', 'context-aware'], platforms: ['any'],
+    status: 'working', verification: 'VERIFIED on this machine: /api/assistant/chat answers help/topic-coach/script-review/research-summary intents using project data, zero network. Optional passthrough to localhost Ollama/LM Studio if installed.',
+    install: 'Built-in. Floating 💬 button in the UI.'
+  },
+  {
     id: 'llm.storyforge-templates', category: 'llm', name: 'StoryForge template scriptwriter',
     source: 'in-repo', license: 'MIT', cost: 'Free, offline', credentials: null, local: true,
     capabilities: [], platforms: ['any'],

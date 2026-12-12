@@ -54,6 +54,7 @@ POST /api/projects/:id/ideas          regenerate ideas
 POST /api/projects/:id/research       cited public research
 GET  /api/jobs/:id          job status/progress/stage
 POST /api/ideas | /api/research       standalone
+POST /api/assistant/chat   Studio Assistant (offline, project-aware; optional localhost LLM passthrough)
 GET  /api/voices            installed SAPI voices
 GET  /api/plugins           provider registry (honest statuses)
 GET  /api/plugins/health    local binary checks

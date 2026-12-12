@@ -160,6 +160,28 @@
     </div>
   </section>
 
+  <!-- ============ STUDIO ASSISTANT ============ -->
+  <button id="assistant-fab" title="Studio Assistant">💬<span>Ask</span></button>
+  <div id="assistant-panel" class="hidden">
+    <div class="assistant-head">
+      <b>Studio Assistant</b>
+      <span id="assistant-source" class="assistant-src" title="answer source">local</span>
+      <button id="assistant-close" class="assistant-x">✕</button>
+    </div>
+    <p class="muted assistant-note">Offline helper — knows your project, never sends data anywhere. Ask about topics, scripts, renders, publishing.</p>
+    <div id="assistant-messages"></div>
+    <div id="assistant-chips">
+      <button class="chip" data-q="improve my topic">✨ Topic coach</button>
+      <button class="chip" data-q="review my script">📝 Script review</button>
+      <button class="chip" data-q="research summary">🔎 Research</button>
+      <button class="chip" data-q="help">❓ Help</button>
+    </div>
+    <div class="assistant-inputrow">
+      <input id="assistant-input" type="text" placeholder="Ask anything…" maxlength="500">
+      <button id="assistant-send" class="primary">Send</button>
+    </div>
+  </div>
+
 </main>
 
 <div id="toast"></div>

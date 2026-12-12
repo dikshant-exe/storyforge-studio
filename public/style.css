@@ -165,6 +165,54 @@ video.preview-video { width: 100%; max-width: 320px; border-radius: 12px; backgr
 #upload-status { font-size: 13px; color: var(--muted); word-break: break-all; }
 #upload-status a { color: var(--info); }
 
+/* Studio Assistant */
+#assistant-fab {
+  position: fixed; bottom: 24px; right: 24px; z-index: 90;
+  display: flex; align-items: center; gap: 8px;
+  background: linear-gradient(135deg, #ff5470, #ff7a5c); color: #fff;
+  border: none; border-radius: 24px; padding: 12px 20px; font-size: 14px; font-weight: 600;
+  box-shadow: 0 6px 24px rgba(255,84,112,.35); cursor: pointer;
+  transition: transform .15s, box-shadow .15s;
+}
+#assistant-fab:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(255,84,112,.5); }
+#assistant-fab.active { background: linear-gradient(135deg, #118ab2, #06d6a0); }
+
+#assistant-panel {
+  position: fixed; bottom: 80px; right: 24px; z-index: 95;
+  width: 380px; max-width: calc(100vw - 48px); max-height: 70vh;
+  display: flex; flex-direction: column;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden;
+}
+.assistant-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.assistant-head b { font-size: 14px; }
+.assistant-src { font-size: 10px; padding: 2px 8px; border-radius: 10px; background: rgba(6,214,160,.15); color: var(--ok); text-transform: uppercase; letter-spacing: .5px; }
+.assistant-x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.assistant-x:hover { background: rgba(255,255,255,.08); color: var(--text); }
+.assistant-note { font-size: 11px; padding: 8px 14px 0; }
+#assistant-messages { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 180px; }
+.amsg { display: flex; }
+.amsg.user { justify-content: flex-end; }
+.abubble {
+  max-width: 85%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.5;
+  background: rgba(255,255,255,.05); border: 1px solid var(--line); word-break: break-word;
+}
+.amsg.user .abubble { background: rgba(255,84,112,.15); border-color: rgba(255,84,112,.3); }
+.amsg.assistant.thinking .abubble { color: var(--muted); font-style: italic; }
+#assistant-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 14px; }
+.chip {
+  font-size: 11px; padding: 5px 10px; border-radius: 14px; cursor: pointer;
+  background: rgba(255,255,255,.04); color: var(--muted); border: 1px solid var(--line);
+}
+.chip:hover { color: var(--text); border-color: var(--info); }
+.assistant-inputrow { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+#assistant-input {
+  flex: 1; font-family: inherit; font-size: 13px; color: var(--text);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+}
+#assistant-input:focus { outline: none; border-color: var(--accent); }
+.assistant-inputrow button { padding: 9px 16px; }
+
 /* plugins */
 .plugin-cat { margin-bottom: 22px; }
 .plugin-cat > h3 { color: var(--accent2); margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }

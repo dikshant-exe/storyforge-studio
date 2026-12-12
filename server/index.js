@@ -15,6 +15,7 @@ const research = require('./lib/research');
 const tts = require('./lib/tts_sapi');
 const ffmpegPipe = require('./lib/ffmpeg_pipe');
 const youtube = require('./lib/youtube');
+const assistant = require('./lib/assistant');
 const pluginRegistry = require('./plugins/registry');
 
 const MIME = {
@@ -178,6 +179,33 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/plugins/health' && req.method === 'GET') {
       const results = await pluginRegistry.runHealthChecks();
       return json(res, 200, results);
+    }
+
+    // ---------- Studio Assistant (offline helper) ----------
+    if (p === '/api/assistant/chat' && req.method === 'POST') {
+      const b = await readBody(req);
+      const message = String(b.message || '').slice(0, 1000);
+      if (!message.trim()) return json(res, 400, { error: 'message required' });
+      // load project context if given (assistant sees only this project's data)
+      let context = {};
+      if (b.projectId) {
+        const proj = library.getProject(String(b.projectId).slice(0, 64));
+        if (proj) {
+          context = {
+            projectId: proj.id,
+            topic: proj.topic || null,
+            script: proj.script || null,
+            kit: proj.kit || null,
+            research: proj.research || null
+          };
+        }
+      }
+      try {
+        const r = await assistant.chat({ message, context, useLLM: Boolean(b.useLLM), history: b.history || [] });
+        return json(res, 200, { reply: r.reply, source: r.source });
+      } catch (e) {
+        return json(res, 500, { error: 'assistant failed: ' + e.message });
+      }
     }
 
     // ---------- YouTube (optional, official API, safe defaults) ----------
