@@ -121,14 +121,22 @@ const server = http.createServer(async (req, res) => {
       // pipeline runs
       if (action === 'render' && req.method === 'POST') {
         const b = await readBody(req);
-        const jobId = pipeline.runFullPipeline(proj, { quality: b.quality || 'standard', duration: b.duration });
-        return json(res, 202, { jobId });
+        try {
+          const jobId = pipeline.startFullPipeline(proj, { quality: b.quality || 'standard', duration: b.duration });
+          return json(res, 202, { jobId });
+        } catch (e) {
+          return json(res, 409, { error: e.message });
+        }
       }
       if (action === 'scene-render' && req.method === 'POST') {
         const b = await readBody(req);
         if (b.sceneIndex === undefined) return json(res, 400, { error: 'sceneIndex required' });
-        const jobId = pipeline.rerenderScene(proj, b.sceneIndex, { quality: b.quality || 'standard' });
-        return json(res, 202, { jobId });
+        try {
+          const jobId = pipeline.rerenderScene(proj, b.sceneIndex, { quality: b.quality || 'standard' });
+          return json(res, 202, { jobId });
+        } catch (e) {
+          return json(res, 409, { error: e.message });
+        }
       }
       // idea regeneration
       if (action === 'ideas' && req.method === 'POST') {
@@ -317,3 +325,6 @@ server.listen(PORT, () => {
 });
 
 process.on('SIGINT', () => { log.info('server', 'shutting down'); process.exit(0); });
+// never let a background job crash the server
+process.on('unhandledRejection', (e) => { log.error('server', 'unhandled rejection: ' + (e?.message || e)); });
+process.on('uncaughtException', (e) => { log.error('server', 'uncaught exception: ' + (e?.message || e)); });

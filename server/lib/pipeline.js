@@ -19,6 +19,14 @@ const log = require('./logger');
 
 const jobs = new Map(); // jobId → { status, progress, stage, error, result }
 
+/** Remove everything inside a directory (files and subdirs), Windows-safe. */
+function clearDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const entry of fs.readdirSync(dir)) {
+    fs.rmSync(path.join(dir, entry), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+}
+
 function newJob(projectId, kind) {
   const id = 'job_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   jobs.set(id, { id, projectId, kind, status: 'queued', stage: '', progress: 0, error: null, result: null, startedAt: new Date().toISOString() });
@@ -27,20 +35,47 @@ function newJob(projectId, kind) {
 
 function getJob(id) { return jobs.get(id) || null; }
 
+/** One pipeline run per project at a time — concurrent runs trample .tmp files. */
+function hasActiveJob(projectId) {
+  for (const j of jobs.values()) {
+    if (j.projectId === projectId && (j.status === 'running' || j.status === 'queued')) return j;
+  }
+  return null;
+}
+
 function jobLog(j, stage, progress, msg) {
   j.stage = stage; j.progress = progress;
   log.info('pipeline', `[${j.id}] ${stage} ${Math.round(progress * 100)}% — ${msg}`);
 }
 
 /**
- * runFullPipeline(project, opts {quality, duration})
- * The complete happy path. Updates project record at each stage.
+ * startFullPipeline(project, opts {quality, duration}) — synchronous entry.
+ * Throws synchronously (HTTP layer returns 409) if this project already
+ * has a running job, so a double-click can never spawn racing renders.
  */
-async function runFullPipeline(project, opts = {}, callbacks = {}) {
+function startFullPipeline(project, opts = {}, callbacks = {}) {
+  const active = hasActiveJob(project.id);
+  if (active) {
+    throw new Error(`a render is already running for this project (${active.id}) — wait for it or retry after it finishes`);
+  }
   const jobId = newJob(project.id, 'full');
   const j = jobs.get(jobId);
   j.status = 'running';
-  (async () => {
+  runPipelineBody(j, project, opts, callbacks);
+  return jobId;
+}
+
+/**
+ * runFullPipeline(project, opts) — async wrapper (kept for CLI/programmatic use).
+ * Rejects if a render is already running.
+ */
+async function runFullPipeline(project, opts = {}, callbacks = {}) {
+  return startFullPipeline(project, opts, callbacks);
+}
+
+async function runPipelineBody(j, project, opts = {}, callbacks = {}) {
+  const jobId = j.id;
+  {
     try {
       // ---- Stage 1: idea ----
       jobLog(j, 'idea', 0.02, 'generating ideas');
@@ -129,9 +164,8 @@ async function runFullPipeline(project, opts = {}, callbacks = {}) {
       // ---- Stage 7: render frames ----
       jobLog(j, 'frames', 0.5, `rendering ${script.scenes.length} scenes`);
       const framesDir = path.join(TMP_DIR, project.id, 'frames');
-      fs.mkdirSync(framesDir, { recursive: true });
-      // clean old frames for re-render
-      for (const f of fs.readdirSync(framesDir)) fs.unlinkSync(path.join(framesDir, f));
+      // clean old frames for re-render (dirs + files, crash leftovers included)
+      clearDir(framesDir);
 
       const allCaptions = [];
       for (const [si, scene] of script.scenes.entries()) {
@@ -143,8 +177,7 @@ async function runFullPipeline(project, opts = {}, callbacks = {}) {
       // flatten frames into one dir with global numbering for ffmpeg
       jobLog(j, 'frames', 0.78, 'assembling frame sequence');
       const flatDir = path.join(TMP_DIR, project.id, 'flat');
-      fs.mkdirSync(flatDir, { recursive: true });
-      for (const f of fs.readdirSync(flatDir)) fs.unlinkSync(path.join(flatDir, f));
+      clearDir(flatDir);
       let fi = 0;
       for (const scene of script.scenes) {
         const scDir = path.join(framesDir, `sc${String(scene.index).padStart(2, '0')}`);
@@ -207,8 +240,7 @@ async function runFullPipeline(project, opts = {}, callbacks = {}) {
       log.error('pipeline', `[${j.id}] failed: ${j.error}`);
       callbacks.onError?.(e);
     }
-  })();
-  return jobId;
+  }
 }
 
 /**
@@ -217,10 +249,20 @@ async function runFullPipeline(project, opts = {}, callbacks = {}) {
  * and re-encodes from existing flat dir.
  */
 async function rerenderScene(project, sceneIndex, opts = {}) {
+  const active = hasActiveJob(project.id);
+  if (active) {
+    throw new Error(`a render is already running for this project (${active.id}) — wait for it to finish`);
+  }
   const jobId = newJob(project.id, 'scene-rerender');
   const j = jobs.get(jobId);
   j.status = 'running';
-  (async () => {
+  rerenderSceneBody(j, project, sceneIndex, opts);
+  return jobId;
+}
+
+async function rerenderSceneBody(j, project, sceneIndex, opts = {}) {
+  const jobId = j.id;
+  {
     try {
       const script = project.script;
       const scene = script.scenes[sceneIndex];
@@ -234,7 +276,7 @@ async function rerenderScene(project, sceneIndex, opts = {}) {
       jobLog(j, 'reassemble', 0.6, 'rebuilding flat sequence');
       const flatDir = path.join(TMP_DIR, project.id, 'flat');
       fs.mkdirSync(flatDir, { recursive: true });
-      for (const f of fs.readdirSync(flatDir)) fs.unlinkSync(path.join(flatDir, f));
+      for (const f of fs.readdirSync(flatDir)) fs.rmSync(path.join(flatDir, f), { recursive: true, force: true });
       let fi = 0;
       for (const s of script.scenes) {
         const d = path.join(framesDir, `sc${String(s.index).padStart(2, '0')}`);
@@ -260,8 +302,7 @@ async function rerenderScene(project, sceneIndex, opts = {}) {
       j.status = 'error'; j.error = String(e.message || e);
       log.error('pipeline', `[${j.id}] scene rerender failed: ${e.message}`);
     }
-  })();
-  return jobId;
+  }
 }
 
-module.exports = { runFullPipeline, rerenderScene, getJob, jobs, newJob };
+module.exports = { runFullPipeline, startFullPipeline, rerenderScene, getJob, jobs, newJob, hasActiveJob };
