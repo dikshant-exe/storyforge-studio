@@ -165,6 +165,15 @@ video.preview-video { width: 100%; max-width: 320px; border-radius: 12px; backgr
 #upload-status { font-size: 13px; color: var(--muted); word-break: break-all; }
 #upload-status a { color: var(--info); }
 
+/* plugin tools */
+.tool-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.tool-row .chip.big { font-size: 12px; padding: 8px 14px; background: rgba(6,214,160,.08); color: var(--ok); }
+.tool-row .chip.big:hover { background: rgba(6,214,160,.18); }
+.tool-row input, .tool-row select {
+  font-family: inherit; font-size: 13px; color: var(--text);
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+
 /* Studio Assistant */
 #assistant-fab {
   position: fixed; bottom: 24px; right: 24px; z-index: 90;

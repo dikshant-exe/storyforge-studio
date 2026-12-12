@@ -10,10 +10,12 @@ const { V } = require('./raster');
 const { renderSceneFrames } = require('./scene_render');
 const story = require('./story');
 const research = require('./research');
-const tts = require('./tts_sapi');
+const tts = require('./tts');
 const audio = require('./audio');
 const ffmpegPipe = require('./ffmpeg_pipe');
 const marketing = require('./marketing');
+const os = require('os');
+const { Worker } = require('worker_threads');
 const { DATA_DIR, TMP_DIR, VIDEO } = require('./constants');
 const log = require('./logger');
 
@@ -97,51 +99,76 @@ async function runPipelineBody(j, project, opts = {}, callbacks = {}) {
         callbacks.onResearch?.(res);
       } catch (e) { log.warn('pipeline', 'research skipped: ' + e.message); }
 
-      // ---- Stage 4: TTS voices per line ----
-      jobLog(j, 'voices', 0.18, 'synthesizing dialogue (SAPI)');
+      // ---- Stage 4: TTS voices per line (Google neural, SAPI fallback) ----
+      jobLog(j, 'voices', 0.18, 'synthesizing dialogue (neural voices)');
       const voiceDir = path.join(TMP_DIR, project.id, 'voices');
       fs.mkdirSync(voiceDir, { recursive: true });
-      const heroVoice = script.characters.hero.voice;
-      const friendVoice = script.characters.friend.voice;
-      let voiceCursor = 0;
-      const dialogueTracks = [];
+      const heroGoogle = 'en';      // US accent for hero
+      const friendGoogle = 'en-GB'; // UK accent for friend → distinct voices
+      const voiceResults = [];
       for (const scene of script.scenes) {
         for (const [li, line] of (scene.lines || []).entries()) {
           const isHero = line.who === script.characters.hero.name;
           const outFile = path.join(voiceDir, `s${scene.index}_l${li}.wav`);
           try {
             const r = await tts.synthesize(line.text, {
-              voice: isHero ? heroVoice : friendVoice,
-              rate: 0,
+              googleVoice: isHero ? heroGoogle : friendGoogle,
+              sapiVoice: isHero ? 'Microsoft David Desktop' : 'Microsoft Zira Desktop',
               outFile
             });
-            // place line at its scene-relative start + proportional offset
-            const lineDur = scene.duration / scene.lines.length;
-            const startSec = scene.start + li * lineDur;
-            const wav = audio.readWav(r.file);
-            dialogueTracks.push({ samples: wav.samples, rate: wav.rate, startSec: startSec + 0.15, gain: 1.0 });
-            voiceCursor++;
+            voiceResults.push({ sceneIndex: scene.index, li, ...r });
           } catch (e) {
             log.warn('pipeline', `tts line failed (silence substituted): ${e.message}`);
           }
         }
       }
-      j.detail = { voiceLines: voiceCursor };
+      j.detail = { voiceLines: voiceResults.length, voiceProvider: voiceResults[0]?.provider || 'none' };
 
-      // ---- Stage 5: music + SFX ----
+      // ---- Stage 4b: re-time scenes from REAL voice durations (captions sync) ----
+      // scene duration = 0.8s pad + sum of its voice durations (+0.5s gap between lines)
+      const retimedScenes = [];
+      let tCursor = 0;
+      for (const scene of script.scenes) {
+        const sceneVoices = voiceResults.filter(v => v.sceneIndex === scene.index).sort((a, b) => a.li - b.li);
+        const voiceDur = sceneVoices.reduce((a, v) => a + (v.durationSec || 0) + 0.35, 0);
+        const dur = Math.max(2.0, Math.min(12, voiceDur + 0.8));
+        retimedScenes.push({ ...scene, start: +tCursor.toFixed(2), duration: +dur.toFixed(2) });
+        tCursor += dur;
+      }
+      const totalDur = +tCursor.toFixed(2);
+      script.scenes = retimedScenes;
+      script.duration = totalDur;
+      require('./library').updateProject(project.id, { script: { ...script }, stage: 'storyboard' });
+      jobLog(j, 'voices', 0.30, `scenes retimed to voices — total ${totalDur.toFixed(1)}s`);
+
+      // build dialogue tracks from real durations
+      const dialogueTracks = [];
+      for (const scene of retimedScenes) {
+        const sceneVoices = voiceResults.filter(v => v.sceneIndex === scene.index).sort((a, b) => a.li - b.li);
+        let lineCursor = 0.4; // small lead-in per scene
+        for (const v of sceneVoices) {
+          try {
+            const wav = audio.readWav(v.file);
+            dialogueTracks.push({ samples: wav.samples, rate: wav.rate, startSec: scene.start + lineCursor, gain: 1.5 });
+            lineCursor += (v.durationSec || 1) + 0.35;
+          } catch (e) { log.warn('pipeline', 'voice wav unreadable: ' + e.message); }
+        }
+      }
+
+      // ---- Stage 5: music + SFX (length matches retimed script) ----
       jobLog(j, 'music', 0.35, 'synthesizing original score');
       const mood = script.tone.includes('heart') ? 'heartfelt' : script.tone.includes('uplift') ? 'uplifting' : 'comedy';
-      const music = audio.synthMusic({ seconds: script.duration + 1, mood, seed: project.id });
+      const music = audio.synthMusic({ seconds: totalDur + 1, mood, seed: project.id });
       const sfxPop = audio.synthSfx('pop');
       const sfxWhoosh = audio.synthSfx('whoosh');
       const sfxTracks = [
-        { samples: sfxWhoosh.samples, rate: sfxWhoosh.rate, startSec: 0.05, gain: 0.8 },
-        { samples: sfxPop.samples, rate: sfxPop.rate, startSec: script.scenes[1] ? script.scenes[1].start : 5, gain: 0.9 }
+        { samples: sfxWhoosh.samples, rate: sfxWhoosh.rate, startSec: 0.05, gain: 0.7 },
+        { samples: sfxPop.samples, rate: sfxPop.rate, startSec: retimedScenes[1] ? retimedScenes[1].start : 5, gain: 0.7 }
       ];
 
-      // ---- Stage 6: mix ----
+      // ---- Stage 6: mix (dialogue forward, music low) ----
       jobLog(j, 'mix', 0.42, 'mixing dialogue + music + sfx');
-      const musicGain = 0.24; // keep dialogue clear
+      const musicGain = 0.14; // dialogue is the star
       const mixed = audio.mix({
         rate: 22050,
         tracks: [
@@ -161,18 +188,57 @@ async function runPipelineBody(j, project, opts = {}, callbacks = {}) {
       audio.writeWav(audioOut, 22050, mixed.samples);
       j.detail.audioFile = audioOut;
 
-      // ---- Stage 7: render frames ----
-      jobLog(j, 'frames', 0.5, `rendering ${script.scenes.length} scenes`);
+      // ---- Stage 7: render frames (PARALLEL across CPU cores) ----
+      jobLog(j, 'frames', 0.5, `rendering ${script.scenes.length} scenes on ${Math.min(4, os.cpus().length)} threads`);
       const framesDir = path.join(TMP_DIR, project.id, 'frames');
       // clean old frames for re-render (dirs + files, crash leftovers included)
       clearDir(framesDir);
 
       const allCaptions = [];
-      for (const [si, scene] of script.scenes.entries()) {
-        const r = await renderSceneFrames(scene, script, { outDir: path.join(framesDir, `sc${String(si).padStart(2, '0')}`), fps: VIDEO.FPS });
-        allCaptions.push(...r.captions);
-        jobLog(j, 'frames', 0.5 + 0.25 * ((si + 1) / script.scenes.length), `scene ${si + 1}/${script.scenes.length} done (${r.frameFiles.length} frames)`);
-      }
+      const renderScript = { ...script, scenes: retimedScenes };
+      const sceneList = retimedScenes.map((scene, si) => ({ scene, si }));
+      const numWorkers = Math.max(1, Math.min(4, os.cpus().length - 1));
+      const workerFile = path.join(__dirname, 'render_worker.js');
+
+      await new Promise((resolve, reject) => {
+        let next = 0, done = 0;
+        const errors = [];
+        const onMsg = (msg) => {
+          if (msg.error) { errors.push(msg.error); }
+          else if (msg.captions) { allCaptions.push(...msg.captions); }
+          if (msg.sceneIndex !== undefined) {
+            done++;
+            jobLog(j, 'frames', 0.5 + 0.28 * (done / sceneList.length), `scene ${done}/${sceneList.length} done (${msg.frameCount || 0} frames)`);
+          }
+          if (done >= sceneList.length || errors.length > 2) {
+            for (const w of workers) try { w.terminate(); } catch {}
+            if (errors.length) return reject(new Error('render worker: ' + errors[0]));
+            resolve();
+          }
+        };
+        const workers = [];
+        for (let wi = 0; wi < numWorkers; wi++) {
+          const w = new Worker(workerFile);
+          w.on('message', onMsg);
+          w.on('error', (e) => { errors.push(String(e.message || e)); if (errors.length > 2) onMsg({ error: errors[0] }); });
+          workers.push(w);
+        }
+        // dispatch scenes round-robin
+        for (const w of workers) {
+          const item = sceneList[next++];
+          if (!item) break;
+          w.postMessage({ scene: item.scene, script: renderScript, outDir: path.join(framesDir, `sc${String(item.si).padStart(2, '0')}`), fps: VIDEO.FPS });
+        }
+        // refill as workers finish
+        const refill = (w) => {
+          const item = sceneList[next++];
+          if (!item) return;
+          w.postMessage({ scene: item.scene, script: renderScript, outDir: path.join(framesDir, `sc${String(item.si).padStart(2, '0')}`), fps: VIDEO.FPS });
+        };
+        workers.forEach(w => w.on('message', () => refill(w)));
+      });
+      // sort captions chronologically (parallel completion scrambles order)
+      allCaptions.sort((a, b) => a.start - b.start);
 
       // flatten frames into one dir with global numbering for ffmpeg
       jobLog(j, 'frames', 0.78, 'assembling frame sequence');

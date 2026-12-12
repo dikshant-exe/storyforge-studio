@@ -242,9 +242,11 @@ function renderReview(latest, p, box) {
       </div>
       <div style="flex:1;min-width:280px">
         ${kit ? renderKit(kit) : '<p class="muted">Marketing kit appears after render (see manifest).</p>'}
+        ${renderToolsPanel(latest, p)}
         ${renderUploadPanel(latest, p)}
       </div>
     </div>`;
+  wireToolsPanel(p);
   wireUploadPanel(p);
 }
 
@@ -457,6 +459,87 @@ function renderUploadPanel(latest, p) {
         <div id="upload-status"></div>
       </div>
     </div>`;
+}
+
+// ---------- plugin tools (export, thumbnail, storyboard) ----------
+function renderToolsPanel(latest, p) {
+  const relThumb = latest.thumbnail.split(/[\\/]output[\\/]/)[1];
+  const relVideo = latest.video.split(/[\\/]output[\\/]/)[1];
+  return `
+    <div class="kit-section"><h4>Export presets (one click)</h4>
+      <div class="tool-row">
+        <button class="chip big" data-export="tiktok">TikTok MP4</button>
+        <button class="chip big" data-export="youtube-shorts">YouTube Shorts</button>
+        <button class="chip big" data-export="webm-small">WebM (small)</button>
+        <button class="chip big" data-export="gif-preview">GIF preview</button>
+      </div>
+      <div id="export-status" class="muted" style="font-size:12px;margin-top:6px"></div>
+    </div>
+    <div class="kit-section"><h4>Branded thumbnail</h4>
+      <div class="tool-row">
+        <input id="thumb-title" type="text" placeholder="${esc(p.name)}" value="${esc(p.kit?.recommendedTitle || p.name)}" style="flex:1">
+        <button class="chip big" id="btn-brand-thumb">Generate</button>
+      </div>
+      <div id="thumb-status" class="muted" style="font-size:12px;margin-top:6px"></div>
+      <img id="branded-thumb" style="max-width:180px;border-radius:8px;display:none;margin-top:8px">
+    </div>
+    <div class="kit-section"><h4>Storyboard preview (per scene)</h4>
+      <div class="tool-row">
+        <select id="board-scene" style="flex:1">
+          ${(p.script?.scenes || []).map((s, i) => `<option value="${i}">Scene ${i + 1} — ${esc(s.beat.replace(/-/g, ' '))}</option>`).join('')}
+        </select>
+        <button class="chip big" id="btn-board">Preview</button>
+      </div>
+      <div id="board-status" class="muted" style="font-size:12px;margin-top:6px"></div>
+      <img id="board-img" style="max-width:180px;border-radius:8px;display:none;margin-top:8px">
+    </div>`;
+}
+
+function wireToolsPanel(p) {
+  // exports
+  $$('.tool-row [data-export]').forEach(btn => {
+    btn.onclick = async () => {
+      const status = $('#export-status');
+      btn.disabled = true;
+      status.textContent = 'exporting ' + btn.dataset.export + '…';
+      try {
+        const r = await api('/api/plugins/export', { method: 'POST', body: { projectId: p.id, preset: btn.dataset.export } });
+        status.innerHTML = `✅ saved: <a href="/media/${encodeURIComponent(r.rel)}" download>${esc(r.rel)}</a>`;
+        toast('Export ready: ' + r.rel);
+      } catch (e) { status.textContent = '❌ ' + e.message; toast(e.message, true); }
+      btn.disabled = false;
+    };
+  });
+  // branded thumbnail
+  const btnThumb = $('#btn-brand-thumb');
+  if (btnThumb) btnThumb.onclick = async () => {
+    const status = $('#thumb-status');
+    btnThumb.disabled = true;
+    status.textContent = 'building thumbnail…';
+    try {
+      const r = await api('/api/plugins/thumbnail', { method: 'POST', body: { projectId: p.id, title: $('#thumb-title').value, atSec: 4 } });
+      const img = $('#branded-thumb');
+      img.src = '/media/' + encodeURIComponent(r.rel);
+      img.style.display = 'block';
+      status.innerHTML = `✅ <a href="/media/${encodeURIComponent(r.rel)}" download>download ${esc(r.rel)}</a>`;
+    } catch (e) { status.textContent = '❌ ' + e.message; }
+    btnThumb.disabled = false;
+  };
+  // storyboard
+  const btnBoard = $('#btn-board');
+  if (btnBoard) btnBoard.onclick = async () => {
+    const status = $('#board-status');
+    btnBoard.disabled = true;
+    status.textContent = 'rendering preview frame…';
+    try {
+      const r = await api('/api/plugins/storyboard', { method: 'POST', body: { projectId: p.id, sceneIndex: parseInt($('#board-scene').value, 10) } });
+      const img = $('#board-img');
+      img.src = '/api/preview/' + encodeURIComponent(r.rel.replace(/^tmp\//, ''));
+      img.style.display = 'block';
+      status.textContent = '✅ preview ready';
+    } catch (e) { status.textContent = '❌ ' + e.message; }
+    btnBoard.disabled = false;
+  };
 }
 
 function wireUploadPanel(p) {

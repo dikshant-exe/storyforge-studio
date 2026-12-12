@@ -23,10 +23,11 @@ const DEFAULT_CHAR = {
   hair: '#3b2a20',
   eyes: '#1a1a1a',
   mouth: '#7a3b2e',
-  headW: 0.72, headH: 0.62, headD: 0.62,
-  torsoW: 0.72, torsoH: 0.75, torsoD: 0.4,
-  armW: 0.20, armH: 0.68, armD: 0.20,
-  legW: 0.26, legH: 0.8, legD: 0.26,
+  // R6-blocky-avatar proportions: BIG head, compact body, stubby limbs
+  headW: 1.05, headH: 1.00, headD: 1.00,
+  torsoW: 0.90, torsoH: 0.85, torsoD: 0.52,
+  armW: 0.28, armH: 0.75, armD: 0.28,
+  legW: 0.34, legH: 0.85, legD: 0.34,
   height: 1.0 // scale multiplier
 };
 
@@ -68,8 +69,16 @@ function buildCharacter(spec = {}, pose = {}) {
     color: c.shirt, role: 'torso'
   });
 
-  // arms (rotated from shoulder)
-  const shoulderY = torsoTop - 0.08;
+  // neck (skin, connects head to torso)
+  const neckY = legTop + c.torsoH;
+  boxes.push({
+    pos: V.make(0, neckY + 0.06, 0),
+    size: { x: 0.3, y: 0.14, z: 0.3 },
+    color: c.skin, role: 'neck'
+  });
+
+  // arms (rotated from shoulder) with HANDS (skin box at the end)
+  const shoulderY = torsoTop - 0.10;
   for (const side of [-1, 1]) {
     const angle = side === -1 ? (pose.armL ?? 0) : (pose.armR ?? 0);
     const armLen = c.armH;
@@ -77,16 +86,33 @@ function buildCharacter(spec = {}, pose = {}) {
     const shoulder = V.make(side * (c.torsoW / 2 + c.armW / 2), shoulderY, 0);
     const dy = Math.cos(rotZ) * armLen / 2;
     const dx = Math.sin(rotZ) * armLen / 2 * side;
+    // sleeve (shirt color) upper arm
     boxes.push({
-      pos: V.make(shoulder.x + dx, shoulderY - dy, 0),
-      size: { x: c.armW, y: c.armH, z: c.armD },
+      pos: V.make(shoulder.x + dx * 0.55, shoulderY - dy * 0.55, 0),
+      size: { x: c.armW, y: armLen * 0.55, z: c.armD },
+      rot: { x: 0, y: 0, z: rotZ * -side },
+      color: c.shirt, role: `arm-sleeve-${side < 0 ? 'L' : 'R'}`
+    });
+    // forearm (skin) lower arm
+    boxes.push({
+      pos: V.make(shoulder.x + dx * 1.05, shoulderY - dy * 1.05, 0),
+      size: { x: c.armW, y: armLen * 0.55, z: c.armD },
       rot: { x: 0, y: 0, z: rotZ * -side },
       color: c.skin, role: `arm-${side < 0 ? 'L' : 'R'}`
     });
+    // HAND (slightly wider skin box at arm end)
+    const handY = shoulderY - Math.cos(rotZ) * armLen;
+    const handX = shoulder.x + Math.sin(rotZ) * armLen * side;
+    boxes.push({
+      pos: V.make(handX, handY - 0.06, 0),
+      size: { x: c.armW * 1.25, y: c.armW * 1.25, z: c.armD * 1.25 },
+      rot: { x: 0, y: 0, z: rotZ * -side },
+      color: c.skin, role: `hand-${side < 0 ? 'L' : 'R'}`
+    });
   }
 
-  // head with face
-  const headY = torsoTop + c.headH / 2 + 0.02;
+  // head with face (BIG, square, avatar-style)
+  const headY = torsoTop + c.headH / 2 + 0.16;
   const headTilt = pose.headTilt || 0;
   boxes.push({
     pos: V.make(0, headY, 0),
@@ -102,67 +128,8 @@ function buildCharacter(spec = {}, pose = {}) {
     rot: { x: 0, y: 0, z: headTilt },
     color: c.hair, role: 'hair'
   });
-
-  // FACE (front of head, z+): eyes + brows + mouth as thin boxes
-  const fz = c.headD / 2 + 0.015;
-  const eyeY = headY + c.headH * 0.10;
-  const eyeDX = c.headW * 0.17;
-  const expression = pose.expression || 'neutral';
-  const eyeH = expression === 'shocked' ? 0.15 : expression === 'wide' ? 0.13 : 0.10;
-  const eyeW = expression === 'shocked' || expression === 'wide' ? 0.11 : 0.09;
-  for (const side of [-1, 1]) {
-    boxes.push({
-      pos: V.make(side * eyeDX, eyeY, fz),
-      size: { x: eyeW, y: eyeH, z: 0.025 },
-      rot: { x: 0, y: 0, z: headTilt },
-      color: c.eyes, role: 'eye'
-    });
-    // eye shine dot (small light box upper-right of eye)
-    boxes.push({
-      pos: V.make(side * eyeDX + eyeW * 0.18, eyeY + eyeH * 0.22, fz + 0.01),
-      size: { x: eyeW * 0.35, y: eyeH * 0.35, z: 0.012 },
-      rot: { x: 0, y: 0, z: headTilt },
-      color: '#ffffff', role: 'eye-shine'
-    });
-    // brows
-    const browY = eyeY + 0.13 + (expression === 'angry' ? -0.04 * side * -1 : 0);
-    const browRot = expression === 'angry' ? 0.25 * side * -1 : expression === 'sad' ? -0.2 * side : 0;
-    boxes.push({
-      pos: V.make(side * eyeDX, browY, fz),
-      size: { x: 0.14, y: 0.045, z: 0.025 },
-      rot: { x: 0, y: 0, z: headTilt + browRot },
-      color: c.hair, role: 'brow'
-    });
-  }
-  // mouth
-  const mouthY = headY - c.headH * 0.20;
-  const mouthSpec = {
-    neutral: { w: 0.17, h: 0.05, rot: 0 },
-    smile: { w: 0.24, h: 0.055, rot: 0 },
-    open_smile: { w: 0.26, h: 0.13, rot: 0 },
-    shocked: { w: 0.13, h: 0.17, rot: 0 },
-    sad: { w: 0.19, h: 0.05, rot: 0 },
-    angry: { w: 0.21, h: 0.05, rot: 0 },
-    talking: { w: 0.15, h: 0.11, rot: 0 }
-  }[expression] || { w: 0.17, h: 0.05, rot: 0 };
-  boxes.push({
-    pos: V.make(0, mouthY, fz),
-    size: { x: mouthSpec.w, y: mouthSpec.h, z: 0.025 },
-    rot: { x: 0, y: 0, z: headTilt + mouthSpec.rot },
-    color: expression === 'shocked' || expression === 'talking' || expression === 'open_smile' ? '#5a2420' : c.mouth,
-    role: 'mouth'
-  });
-  if (expression === 'smile' || expression === 'open_smile') {
-    // smile "curve" via two angled boxes (cheeks)
-    for (const side of [-1, 1]) {
-      boxes.push({
-        pos: V.make(side * 0.09, mouthY + 0.03, fz),
-        size: { x: 0.10, y: 0.045, z: 0.025 },
-        rot: { x: 0, y: 0, z: headTilt + side * -0.5 },
-        color: c.mouth, role: 'smile-corner'
-      });
-    }
-  }
+  // NOTE: eyes/brows/mouth are drawn in 2D (screen-space) by face2d.js after
+  // the 3D pass — cartoon faces like blocky storytime shorts, not boxes.
 
   return boxes.map(b => ({ ...b, pos: V.scale(b.pos, S), size: V.scale(b.size, S) }));
 }

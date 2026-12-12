@@ -10,6 +10,7 @@ const { V, makeCamera, makeLight, renderFrame } = require('./raster');
 const { buildCharacter, buildProp, buildWorld } = require('./world');
 const { encodePng } = require('./png');
 const { drawTextCentered, wrapText, measureText } = require('./font');
+const { drawFace } = require('./face2d');
 const { VIDEO } = require('./constants');
 const log = require('./logger');
 
@@ -20,6 +21,14 @@ const LIGHT_PRESETS = {
   night: { dir: [-0.3, -0.9, 0.2], ambient: 0.3, sun: 0.35, skyTop: '#0b1026', skyBottom: '#1a2547' },
   indoor: { dir: [0.2, -1, -0.2], ambient: 0.55, sun: 0.45, skyTop: '#d8d8d8', skyBottom: '#ececec' }
 };
+
+function hexToRgbSafe(hex) {
+  try {
+    const h = String(hex || '#2d221a').replace('#', '');
+    const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  } catch { return { r: 45, g: 34, b: 26 }; }
+}
 
 /**
  * renderSceneFrames(scene, script, opts) →
@@ -92,6 +101,12 @@ async function renderSceneFrames(scene, script, opts = {}) {
       ...b, pos: V.add(b.pos, heroPos), rot: { ...b.rot, y: scene.blocking.hero.face }
     }));
     boxes.push(...heroBoxes);
+    // head box (world-space) for 2D face drawing — undo the small yaw for projection
+    const rawHero = buildCharacter({ hair: heroSpec.hair }, heroPose).find(b => b.role === 'head');
+    const heroHeadBox = rawHero ? {
+      ...rawHero,
+      pos: V.add(rawHero.pos, heroPos)
+    } : null;
 
     if (friendSpec) {
       const friendPose = {
@@ -105,6 +120,8 @@ async function renderSceneFrames(scene, script, opts = {}) {
         ...b, pos: V.add(b.pos, friendPos), rot: { ...b.rot, y: scene.blocking.friend.face }
       }));
       boxes.push(...friendBoxes);
+      const rawFriend = buildCharacter({ hair: friendSpec.hair }, friendPose).find(b => b.role === 'head');
+      var friendHeadBox = rawFriend ? { ...rawFriend, pos: V.add(rawFriend.pos, friendPos) } : null;
     }
 
     // scene props — deterministic per scene
@@ -130,8 +147,31 @@ async function renderSceneFrames(scene, script, opts = {}) {
     });
     const buf = renderFrame(boxes, cam, light, w, h);
 
-    // ---- caption overlay (bottom-safe band) ----
+    // ---- 2D cartoon faces (drawn in screen space over the 3D pass) ----
     const fb = { w, h, buf };
+    const blinkCycle = (tScene * 0.6) % 3; // blink roughly every ~3s phase
+    const blink = blinkCycle < 0.12 ? 1 - blinkCycle / 0.12 : blinkCycle > 2.94 ? (blinkCycle - 2.94) / 0.06 : 0;
+    const talkAmt = isTalking ? (Math.sin(talkPhase) * 0.5 + 0.5) * 0.9 + 0.1 : 0;
+
+    // hero face
+    drawFace(fb, heroHeadBox, cam, {
+      expression: isTalking ? 'talking' : (line ? (line.expression || 'neutral') : 'neutral'),
+      blink,
+      talking: talkAmt,
+      lookX: scene.blocking.hero.face > 0 ? -0.4 : 0.4,
+      browColor: hexToRgbSafe(heroSpec.hair)
+    });
+    // friend face (reacting)
+    if (friendHeadBox) {
+      const friendTalking = speaking && line.who === friendSpec.name;
+      drawFace(fb, friendHeadBox, cam, {
+        expression: friendTalking ? 'talking' : (isTalking ? 'smile' : (line?.expression || 'smile')),
+        blink: (blink + 0.5) % 1, // offset blink so they don't blink in sync
+        talking: friendTalking ? talkAmt : 0,
+        lookX: scene.blocking.friend.face > 0 ? -0.4 : 0.4,
+        browColor: hexToRgbSafe(friendSpec.hair)
+      });
+    }
     const captionText = line ? line.text : '';
     if (isTitleCard) {
       // big title + fade-out feel (alpha via smaller scale early)

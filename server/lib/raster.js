@@ -180,21 +180,32 @@ function rasterQuad(fb, pts2d, depth, color, fog, opts = {}) {
   ];
   const fogAmt = fog ? Math.min(1, fog.density * depth) : 0;
 
+  // vertical gradient across the quad: soft toy look (lighter top, darker bottom)
+  const gradTop = shadeRgb(color, 1.18);
+  const gradBot = shadeRgb(color, 0.82);
+
   for (let ty = minY; ty <= maxY; ty++) {
     for (let tx = minX; tx <= maxX; tx++) {
       const px = tx + 0.5, py = ty + 0.5;
-      let hit = null;
+      let hit = null, gy = 0;
       for (const [p0, p1, p2, ar] of tri) {
         if (Math.abs(ar) < 1e-9) continue;
         const w0 = ((p1.x - px) * (p2.y - py) - (p2.x - px) * (p1.y - py)) / ar;
         const w1 = ((p2.x - px) * (p0.y - py) - (p0.x - px) * (p2.y - py)) / ar;
         const w2 = 1 - w0 - w1;
-        if (w0 >= 0 && w1 >= 0 && w2 >= 0) { hit = 1; break; }
+        if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
+          hit = 1;
+          // vertical position via vertex y's (b,c,d are upper/lower edges of quad)
+          const yTop = Math.min(a.y, b.y, c.y, d.y);
+          const yBot = Math.max(a.y, b.y, c.y, d.y);
+          gy = yBot === yTop ? 0.5 : (py - yTop) / (yBot - yTop);
+          break;
+        }
       }
       if (!hit) continue;
       if (tx < 0 || tx >= w || ty < 0 || ty >= h) continue;
-      let col = color;
-      if (fogAmt > 0) col = mixRgb(color, fog.color, fogAmt);
+      let col = mixRgb(gradTop, gradBot, gy);
+      if (fogAmt > 0) col = mixRgb(col, fog.color, fogAmt);
       const o = (ty * w + tx) * 4;
       buf[o] = col.r; buf[o + 1] = col.g; buf[o + 2] = col.b; buf[o + 3] = 255;
     }

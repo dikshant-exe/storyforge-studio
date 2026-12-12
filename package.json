@@ -13,5 +13,9 @@
   "engines": {
     "node": ">=20"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "edge-tts": "^1.0.1",
+    "ws": "^8.23.2"
+  }
 }

@@ -12,11 +12,12 @@ const library = require('./lib/library');
 const pipeline = require('./lib/pipeline');
 const story = require('./lib/story');
 const research = require('./lib/research');
-const tts = require('./lib/tts_sapi');
+const tts = require('./lib/tts');
 const ffmpegPipe = require('./lib/ffmpeg_pipe');
 const youtube = require('./lib/youtube');
 const assistant = require('./lib/assistant');
 const pluginRegistry = require('./plugins/registry');
+const pluginModules = require('./plugins/plugin_modules');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -187,6 +188,47 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/plugins/health' && req.method === 'GET') {
       const results = await pluginRegistry.runHealthChecks();
       return json(res, 200, results);
+    }
+    // working plugin modules (new)
+    if (p === '/api/plugins/modules' && req.method === 'GET') {
+      return json(res, 200, pluginModules.listAll());
+    }
+    if (p === '/api/plugins/storyboard' && req.method === 'POST') {
+      const b = await readBody(req);
+      const proj = library.getProject(b.projectId);
+      if (!proj?.script) return json(res, 400, { error: 'project has no script — render once first' });
+      const si = Math.min(Math.max(0, b.sceneIndex | 0), proj.script.scenes.length - 1);
+      const outFile = path.join(ROOT, '.tmp', proj.id, `board_sc${si}.png`);
+      try {
+        const r = await pluginModules.storyboardPreview(proj.script.scenes[si], proj.script, outFile);
+        return json(res, 200, { file: outFile, rel: `tmp/${proj.id}/board_sc${si}.png`, sceneIndex: si });
+      } catch (e) { return json(res, 500, { error: e.message }); }
+    }
+    if (p === '/api/plugins/export' && req.method === 'POST') {
+      const b = await readBody(req);
+      const proj = library.getProject(b.projectId);
+      const latest = proj?.renders?.[proj.renders.length - 1];
+      if (!latest) return json(res, 400, { error: 'no rendered video — render first' });
+      const presets = ['tiktok', 'youtube-shorts', 'webm-small', 'gif-preview'];
+      const preset = presets.includes(b.preset) ? b.preset : 'tiktok';
+      const ext = preset === 'webm-small' ? '.webm' : preset === 'gif-preview' ? '.gif' : '.mp4';
+      const outFile = latest.video.replace(/\.(mp4)$/, '_' + preset + ext);
+      try {
+        const r = await pluginModules.exportPreset(latest.video, outFile, preset);
+        return json(res, 200, { ...r, rel: path.basename(outFile) });
+      } catch (e) { return json(res, 500, { error: 'export failed: ' + e.message });
+      }
+    }
+    if (p === '/api/plugins/thumbnail' && req.method === 'POST') {
+      const b = await readBody(req);
+      const proj = library.getProject(b.projectId);
+      const latest = proj?.renders?.[proj.renders.length - 1];
+      if (!latest) return json(res, 400, { error: 'no rendered video — render first' });
+      const outFile = latest.video.replace(/\.mp4$/, '_branded.png');
+      try {
+        const r = await pluginModules.buildThumbnail(latest.video, b.atSec || 3, b.title || proj.name, outFile);
+        return json(res, 200, { ...r, rel: path.basename(outFile) });
+      } catch (e) { return json(res, 500, { error: 'thumbnail failed: ' + e.message }); }
     }
 
     // ---------- Studio Assistant (offline helper) ----------
